@@ -2,7 +2,39 @@
 const {nameKey,siape}=require("./d8.parser");
 const {matchIdentities}=require("./identity");
 const units=Object.freeze({"DEL01-ES":"DEL 01 - Viana","NPF/DEL01-ES":"DEL 01 - Viana","DEL02-ES":"DEL 02 - Serra","NPF/DEL02-ES":"DEL 02 - Serra","NPF02-ES":"DEL 02 - Serra","DEL03-ES":"DEL 03 - Guarapari","NPF/DEL03-ES":"DEL 03 - Guarapari","DEL04-ES":"DEL 04 - Linhares","NPF/DEL04-ES":"DEL 04 - Linhares","NPF04-ES":"DEL 04 - Linhares"});
-function mapUnit(value){return units[nameKey(value)]||null;}
+function mapUnit(value) {
+  const key = nameKey(value);
+
+  if (!key) return null;
+
+  // Servidores cedidos nao integram a base
+  // de distribuicao de recursos de aparelhamento.
+  if (key === "RECDEX-ES") return "NENHUMA";
+
+  if (Object.hasOwn(units, key)) return units[key];
+
+  const delegation = /^(?:NPF\/)?DEL0?([1-4])(?:-ES)?$/.exec(key);
+
+  if (delegation) {
+    return units["DEL0" + delegation[1] + "-ES"];
+  }
+
+  const npf = /^NPF0?([1-4])(?:-ES)?$/.exec(key);
+
+  if (npf) {
+    return units["DEL0" + npf[1] + "-ES"];
+  }
+
+  // Delegacias desconhecidas exigem revisao.
+  if (/DEL\d|^NPF\d/.test(key)) return null;
+
+  // Demais unidades organizacionais do ES.
+  if (/^[A-Z0-9]+(?:\/[A-Z0-9]+)*-ES$/.test(key)) {
+    return "SEDE";
+  }
+
+  return null;
+}
 function preview({cadastro,siga,d8Servidor,d8Pensionista}){
  if(!Array.isArray(cadastro)||!siga?.rows?.length||d8Servidor?.type!=="SERVIDOR"||d8Pensionista?.type!=="PENSIONISTA"||d8Servidor.competence!==d8Pensionista.competence)throw Error("INCOMPLETE_OR_INCONSISTENT_SOURCES");
  const d8=[...d8Servidor.rows,...d8Pensionista.rows].map(r=>({...r,source:"D8"}));
