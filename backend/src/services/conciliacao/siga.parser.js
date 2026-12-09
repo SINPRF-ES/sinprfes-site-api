@@ -13,7 +13,8 @@ function parseSiga(pages){
   reference=p.reference;
   for(const r of p.rows){
    const id=cpf(r.cpf), registration=siape(r.siape);
-   const state=String(r.situacao??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().trim();
+   const rawState=String(r.situacao??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().trim();
+   const state=rawState==="INSTITUIDOR PENSAO"?"INSTITUIDOR DE PENSAO":rawState;
    const active=String(r.vinculo??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().trim();
    if(Number(r.numero)!==rows.length+1||!id||!registration||!String(r.nome??"").trim()||!STATES.includes(state)||!["SIM","NAO"].includes(active))throw Error("SIGA_ROW_INVALID");
    if(String(r.cargo??"").trim()!=="POLICIAL RODOVIARIO FEDERAL")throw Error("SIGA_CARGO");
