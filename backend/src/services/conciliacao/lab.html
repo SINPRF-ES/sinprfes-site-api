@@ -51,6 +51,40 @@ td:last-child,th:last-child { text-align: right; }
 .bar { background: #497db2; height: 7px; border-radius: 5px; }
 small { color: #69798c; }
 </style>
+<style>
+.review-card {
+  border:1px solid #dce3eb;
+  border-radius:9px;
+  padding:16px;
+  margin:14px 0;
+}
+.review-card h3 { margin:0 0 12px; }
+.compare {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+  gap:10px;
+}
+.compare-box {
+  padding:13px;
+  background:#f4f7fa;
+  border-radius:7px;
+  overflow-wrap:anywhere;
+}
+.compare-box p { margin:5px 0; font-size:14px; }
+.category-link {
+  background:none;
+  color:#174d83;
+  padding:0;
+  text-align:left;
+  text-decoration:underline;
+}
+.proposal {
+  background:#fff5d9;
+  border-radius:7px;
+  padding:12px;
+  margin-top:10px;
+}
+</style>
 </head>
 <body>
 <header>
@@ -89,6 +123,13 @@ small { color: #69798c; }
     </table>
     <p><small>Uma pessoa pode gerar mais de uma ocorrencia.</small></p>
   </section>
+<section class="panel" id="review-panel" hidden>
+  <h2 id="review-title">Revisao individual</h2>
+  <input id="review-search"
+         placeholder="Pesquisar nome ou registro">
+  <p id="review-status" role="status"></p>
+  <div id="review-results"></div>
+</section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -132,7 +173,12 @@ function renderAlerts() {
 
     const tr = document.createElement("tr");
     const td = document.createElement("td");
-    td.textContent = label;
+    const categoryButton = document.createElement("button");
+    categoryButton.className = "category-link";
+    categoryButton.textContent = label;
+    categoryButton.addEventListener("click",
+      () => openReview(code,label));
+    td.append(categoryButton);
 
     const track = document.createElement("div");
     track.className = "track";
@@ -208,6 +254,166 @@ $("run").addEventListener("click",async () => {
   } finally {
     $("run").disabled = false;
   }
+});
+</script>
+<script>
+let reviewRows = [];
+let reviewRequest = 0;
+
+function appendField(box,label,value) {
+  if (value === null || value === undefined)
+    return;
+
+  const p = document.createElement("p");
+  p.textContent = label + ": " + value;
+  box.append(p);
+}
+
+function sourceCard(title,records) {
+  const box = document.createElement("div");
+  box.className = "compare-box";
+
+  const heading = document.createElement("strong");
+  heading.textContent = title;
+  box.append(heading);
+
+  if (!records.length) {
+    appendField(box,"Registro","Nao localizado");
+    return box;
+  }
+
+  for (const record of records) {
+    box.append(document.createElement("hr"));
+
+    appendField(box,"Nome",record.nome);
+    appendField(box,"CPF",record.cpf);
+    appendField(box,"SIAPE",record.siape);
+    appendField(box,"Lotacao",record.lotacao);
+    appendField(box,"Situacao",record.situacao);
+    appendField(box,"Filiacao",record.situacaoSindical);
+    appendField(box,"Vinculo ativo",record.vinculoAtivo);
+    appendField(box,"Tipo",record.tipo);
+    appendField(box,"Pagina",record.page);
+  }
+
+  return box;
+}
+
+function renderReview() {
+  const host = $("review-results");
+  host.replaceChildren();
+
+  const term = $("review-search")
+    .value.trim().toUpperCase();
+
+  const filtered = reviewRows.filter(r =>
+    JSON.stringify(r).toUpperCase().includes(term)
+  );
+
+  $("review-status").textContent =
+    filtered.length + " ocorrencias para revisao";
+
+  for (const r of filtered) {
+    const card = document.createElement("article");
+    card.className = "review-card";
+
+    const heading = document.createElement("h3");
+
+    heading.textContent = "#" + r.occurrence + " - " +
+      (r.cadastro?.nome ||
+       r.siga[0]?.nome ||
+       r.d8[0]?.nome ||
+       "Identidade pendente");
+
+    card.append(heading);
+
+    appendField(card,"Classificacao",r.identityStatus);
+
+    const grid = document.createElement("div");
+    grid.className = "compare";
+
+    grid.append(
+      sourceCard("Cadastro interno",
+        r.cadastro ? [r.cadastro] : []),
+      sourceCard("SIGA",r.siga),
+      sourceCard("D8",r.d8)
+    );
+
+    card.append(grid);
+
+    if (r.candidates.length) {
+      card.append(sourceCard(
+        "Cadastros candidatos",r.candidates
+      ));
+    }
+
+    const proposal = document.createElement("div");
+    proposal.className = "proposal";
+
+    appendField(proposal,"Valor atual",r.before);
+    appendField(proposal,"Valor proposto",r.after);
+    appendField(proposal,"Origem",r.sourceUnit);
+    appendField(proposal,"Estado","Pendente de revisao");
+
+    if (r.sourceUnit === "RECDEX-ES") {
+      appendField(proposal,"Regra",
+        "Cedido - fora da base de aparelhamento");
+    }
+
+    card.append(proposal);
+    host.append(card);
+  }
+}
+
+async function openReview(code,label) {
+  const request = ++reviewRequest;
+
+  $("review-panel").hidden = false;
+  $("review-title").textContent = label;
+  $("review-search").value = "";
+  $("review-results").replaceChildren();
+  $("review-status").textContent = "Carregando...";
+  reviewRows = [];
+
+  try {
+    const response = await fetch(
+      "/conciliacao/revisar?categoria=" +
+      encodeURIComponent(code),
+      { cache:"no-store" }
+    );
+
+    if (!response.ok) throw Error("REVIEW_FAILED");
+
+    const data = await response.json();
+
+    if (request !== reviewRequest) return;
+
+    if (data.mode !== "SIMULATION" ||
+        data.persistence !== "NONE")
+      throw Error("INVALID_MODE");
+
+    reviewRows = data.rows;
+    renderReview();
+
+    $("review-panel").scrollIntoView({
+      behavior:"smooth"
+    });
+  } catch {
+    if (request === reviewRequest)
+      $("review-status").textContent =
+        "Falha na consulta da categoria.";
+  }
+}
+
+$("review-search").addEventListener(
+  "input",renderReview
+);
+
+$("run").addEventListener("click",() => {
+  reviewRequest++;
+  reviewRows = [];
+  $("review-panel").hidden = true;
+  $("review-results").replaceChildren();
 });
 </script>
 </body>

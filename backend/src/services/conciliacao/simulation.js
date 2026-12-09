@@ -12,7 +12,7 @@ const { parseCadastroCsv } =
 const { preview } =
   require("./preview");
 
-function simulate(input) {
+function simulate(input, options = {}) {
   if (!input ||
       !input.sigaPath ||
       !input.d8ServidorPath ||
@@ -53,6 +53,17 @@ function simulate(input) {
 
   return {
     ...result,
+    ...(options.includeReviewContext === true
+      ? {
+          reviewContext:
+            require("./review").buildContext({
+              cadastro,
+              siga,
+              d8Servidor,
+              d8Pensionista
+            })
+        }
+      : {}),
     persistence: "NONE",
     sources: {
       cadastro: cadastro.length,

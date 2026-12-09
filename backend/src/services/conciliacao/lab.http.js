@@ -60,6 +60,8 @@ function createLabServer(runSimulation) {
     path.join(__dirname, "lab.html"), "utf8"
   );
 
+  let latest = null;
+
   return http.createServer((req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -71,7 +73,37 @@ function createLabServer(runSimulation) {
       res.end(JSON.stringify(body));
     };
 
-    if (req.method === "GET" && req.url === "/") {
+    const url = new URL(req.url, "http://127.0.0.1");
+
+    if (req.method === "GET" &&
+        url.pathname === "/conciliacao/revisar") {
+
+      if (!latest?.reviewContext) {
+        return json(409, {
+          error: "SIMULATION_REQUIRED"
+        });
+      }
+
+      try {
+        const category =
+          url.searchParams.get("categoria");
+
+        const review = require("./review")
+          .buildReview(
+            latest,
+            latest.reviewContext,
+            category
+          );
+
+        return json(200, review);
+      } catch {
+        return json(400, {
+          error: "REVIEW_FAILED"
+        });
+      }
+    }
+
+    if (req.method === "GET" && url.pathname === "/") {
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8"
       });
@@ -89,7 +121,11 @@ function createLabServer(runSimulation) {
     }
 
     try {
-      return json(200, summarize(runSimulation()));
+      latest = null;
+      const result = runSimulation();
+      const summary = summarize(result);
+      latest = result;
+      return json(200, summary);
     } catch {
       return json(422, {
         error: "SIMULATION_FAILED"
@@ -114,7 +150,7 @@ if (require.main === module) {
       file("sinprfes-cadastro-20261209T204747Z.csv"),
       "utf8"
     )
-  }));
+  }, { includeReviewContext: true }));
 
   server.listen(18765, "127.0.0.1", () => {
     console.log("LAB=http://127.0.0.1:18765");
