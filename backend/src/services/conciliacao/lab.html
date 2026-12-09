@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SINPRF-ES | Conciliacao cadastral</title>
+<style>
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  color: #203047;
+  background: #eef2f6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { background: #142c48; color: white; padding: 28px; }
+main { max-width: 1100px; margin: auto; padding: 24px; }
+h1 { margin: 8px 0; font-size: 27px; }
+h2 { font-size: 19px; }
+.panel {
+  background: white; border: 1px solid #dce3eb;
+  border-radius: 12px; padding: 22px; margin-bottom: 18px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(175px,1fr));
+  gap: 12px;
+}
+.metric {
+  padding: 17px; background: #f6f8fb;
+  border: 1px solid #e3e8ef; border-radius: 8px;
+}
+.metric strong { display: block; font-size: 30px; margin-top: 7px; }
+button {
+  padding: 12px 18px; border: 0; border-radius: 7px;
+  font-weight: 600; background: #174d83; color: white; cursor: pointer;
+}
+button:disabled { opacity: .5; cursor: default; }
+.notice {
+  padding: 12px; border-radius: 7px;
+  background: #fff5d9; color: #785614; margin-bottom: 16px;
+}
+input {
+  width: 100%; padding: 12px;
+  border: 1px solid #ccd5df; border-radius: 7px;
+}
+table { border-collapse: collapse; width: 100%; margin-top: 14px; }
+td,th { padding: 13px 8px; border-bottom: 1px solid #e7ebf0; text-align: left; }
+td:last-child,th:last-child { text-align: right; }
+.track { background: #e9eef5; border-radius: 5px; height: 7px; margin-top: 7px; }
+.bar { background: #497db2; height: 7px; border-radius: 5px; }
+small { color: #69798c; }
+</style>
+</head>
+<body>
+<header>
+  SINPRF-ES | Laboratorio administrativo
+  <h1>Concilia&ccedil;&atilde;o cadastral</h1>
+  SIGA, D8 e cadastro interno
+</header>
+<main>
+  <div class="notice">
+    MODO SIMULA&Ccedil;&Atilde;O EXCLUSIVO.
+    Nenhuma altera&ccedil;&atilde;o cadastral ser&aacute; aplicada.
+  </div>
+
+  <section class="panel">
+    <h2>Fontes documentais</h2>
+    <div class="grid" id="sources"></div>
+    <p id="status" role="status">Aguardando processamento.</p>
+    <button id="run">Executar simula&ccedil;&atilde;o</button>
+  </section>
+
+  <section class="panel">
+    <h2>Resultado consolidado</h2>
+    <div class="grid">
+      <div class="metric">Compet&ecirc;ncia<strong id="competence">-</strong></div>
+      <div class="metric">Ocorr&ecirc;ncias<strong id="total">-</strong></div>
+      <div class="metric">Altera&ccedil;&otilde;es aplicadas<strong>0</strong></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Ocorr&ecirc;ncias para revis&atilde;o</h2>
+    <input id="filter" placeholder="Pesquisar categoria">
+    <table>
+      <thead><tr><th>Categoria</th><th>Quantidade</th></tr></thead>
+      <tbody id="alerts"></tbody>
+    </table>
+    <p><small>Uma pessoa pode gerar mais de uma ocorrencia.</small></p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const labels = {
+  NEW_CANDIDATE: "Possiveis novos cadastros",
+  UNMAPPED_UNIT: "Lotacoes nao mapeadas",
+  CPF_COMPLETION_CANDIDATE: "Complementacao de CPF",
+  FUNCTIONAL_STATUS_REVIEW: "Revisao da situacao funcional",
+  ARCHIVED_IN_D8: "Arquivados presentes no D8",
+  MEMBER_ABSENT_D8: "Filiados ausentes no D8",
+  IDENTITY_CONFLICT: "Conflitos de identidade",
+  SIAPE_COMPLETION_CANDIDATE: "Complementacao de SIAPE",
+  MULTIPLE_FUNCTIONAL_LINKS: "Multiplos vinculos",
+  UNIT_REVIEW: "Revisao de lotacao",
+  SIAPE_NAME_REVIEW: "Revisao SIAPE e nome",
+  D8_MEMBERSHIP_REVIEW: "Revisao de filiacao",
+  PENSION_ORIGINATOR_REVIEW: "Instituidores de pensao",
+  NO_ACTIVE_FUNCTIONAL_LINK: "Sem vinculo ativo",
+  NAME_ONLY_REVIEW: "Revisao nominal",
+  D8_SERVER_ABSENT_SIGA: "Servidores D8 ausentes no SIGA",
+  SIAPE_CONFLICT: "Conflitos de SIAPE",
+  CADASTRO_UNMATCHED_REVIEW: "Cadastro sem correspondencia"
+};
+
+let result = null;
+
+function renderAlerts() {
+  $("alerts").replaceChildren();
+  if (!result) return;
+
+  const term = $("filter").value.toLowerCase();
+  const entries = Object.entries(result.counts)
+    .sort((a,b) => b[1] - a[1]);
+
+  const max = Math.max(1, ...entries.map(x => x[1]));
+
+  for (const [code,count] of entries) {
+    const label = labels[code] || code;
+    if (!(label+" "+code).toLowerCase().includes(term))
+      continue;
+
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.textContent = label;
+
+    const track = document.createElement("div");
+    track.className = "track";
+
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    bar.style.width = (count/max*100)+"%";
+
+    track.append(bar);
+    td.append(track);
+
+    const number = document.createElement("td");
+    number.textContent = count;
+
+    tr.append(td,number);
+    $("alerts").append(tr);
+  }
+}
+
+$("filter").addEventListener("input",renderAlerts);
+
+$("run").addEventListener("click",async () => {
+  $("run").disabled = true;
+  $("status").textContent = "Processando documentos...";
+  result = null;
+  $("sources").replaceChildren();
+  $("competence").textContent = "-";
+  $("total").textContent = "-";
+  renderAlerts();
+
+  try {
+    const response = await fetch("/conciliacao/simular", {
+      method: "POST",
+      cache: "no-store"
+    });
+
+    if (!response.ok) throw Error("SIMULATION_FAILED");
+
+    const data = await response.json();
+
+    if (data.mode !== "SIMULATION" ||
+        data.persistence !== "NONE")
+      throw Error("INVALID_MODE");
+
+    result = data;
+
+    const names = {
+      cadastro: "Cadastro interno",
+      siga: "SIGA",
+      d8Servidor: "D8 Servidores",
+      d8Pensionista: "D8 Pensionistas"
+    };
+
+    for (const [key,name] of Object.entries(names)) {
+      const card = document.createElement("div");
+      card.className = "metric";
+      card.textContent = name;
+
+      const number = document.createElement("strong");
+      number.textContent = data.sources[key];
+
+      card.append(number);
+      $("sources").append(card);
+    }
+
+    $("competence").textContent = data.competence;
+    $("total").textContent = data.totalAlerts;
+    $("status").textContent = "Simulacao concluida.";
+    renderAlerts();
+
+  } catch {
+    $("status").textContent = "Falha no processamento. Consulte o laboratorio.";
+  } finally {
+    $("run").disabled = false;
+  }
+});
+</script>
+</body>
+</html>
