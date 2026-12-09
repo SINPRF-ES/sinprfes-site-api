@@ -1,0 +1,16 @@
+"use strict";
+const {preview,mapUnit}=require("../src/services/conciliacao/preview");
+const a="52998224725",b="12345678909";
+const record={id:1,cpf:a,siape:"1234567",nome:"TESTE SINTETICO",situacao:"ATIVO",lotacao:"SEDE",situacao_sindical:"FILIADO_SINPRF_ES"};
+const link={cpf:a,siape:"1234567",nome:record.nome,situacao:"ATIVO PERMANENTE",vinculoAtivo:true,lotacao:"NPF/DEL01-ES"};
+const d={cpf:a,siape:"1234567",nome:record.nome,tipo:"SERVIDOR"};
+const input=(r=record,s=[link],ds=[d])=>({cadastro:[r],siga:{reference:"01/01/2099",rows:s},d8Servidor:{type:"SERVIDOR",competence:"01/2099",rows:ds},d8Pensionista:{type:"PENSIONISTA",competence:"01/2099",rows:[]}});
+test("explicit unit mapping",()=>{expect(mapUnit("NPF/DEL01-ES")).toBe("DEL 01 - Viana");expect(mapUnit("UNKNOWN")).toBeNull();});
+test("preview does not mutate inputs",()=>{const i=input();const before=JSON.stringify(i);expect(preview(i).counts.UNIT_REVIEW).toBe(1);expect(JSON.stringify(i)).toBe(before);});
+test("unknown unit stays review only",()=>expect(preview(input(record,[{...link,lotacao:"UNKNOWN"}])).counts.UNMAPPED_UNIT).toBe(1));
+test("retirement proposed",()=>expect(preview(input(record,[{...link,situacao:"APOSENTADO"}])).counts.FUNCTIONAL_STATUS_REVIEW).toBe(1));
+test("archived contributor flagged",()=>expect(preview(input({...record,arquivado_em:"2099-01-01"})).counts.ARCHIVED_IN_D8).toBe(1));
+test("missing contribution does not alter membership",()=>expect(preview(input(record,[link],[])).counts.MEMBER_ABSENT_D8).toBe(1));
+test("nonmember contributor flagged",()=>expect(preview(input({...record,situacao_sindical:"NAO_FILIADO"})).counts.D8_MEMBERSHIP_REVIEW).toBe(1));
+test("multiple active links do not pick arbitrary unit",()=>{const r=preview(input(record,[link,{...link,siape:"1234568"}]));expect(r.counts.MULTIPLE_FUNCTIONAL_LINKS).toBe(1);expect(r.counts.UNIT_REVIEW).toBeUndefined();});
+test("competence mismatch rejected",()=>{const i=input();i.d8Pensionista.competence="02/2099";expect(()=>preview(i)).toThrow("INCOMPLETE_OR_INCONSISTENT_SOURCES");});
