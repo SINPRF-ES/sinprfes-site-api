@@ -85,6 +85,33 @@ small { color: #69798c; }
   margin-top:10px;
 }
 </style>
+<style>
+.r3-controls {
+  padding:16px;
+  margin-top:12px;
+  border:1px solid #dce3eb;
+  border-radius:8px;
+}
+.r3-controls select,
+.r3-controls textarea {
+  width:100%;
+  padding:10px;
+  border:1px solid #ccd5df;
+  border-radius:6px;
+  margin:8px 0;
+}
+.r3-controls textarea {
+  min-height:80px;
+  resize:vertical;
+}
+.r3-controls button {
+  margin-top:6px;
+}
+.r3-controls small {
+  display:block;
+  margin-top:8px;
+}
+</style>
 </head>
 <body>
 <header>
@@ -123,6 +150,33 @@ small { color: #69798c; }
     </table>
     <p><small>Uma pessoa pode gerar mais de uma ocorrencia.</small></p>
   </section>
+<section class="panel" id="r3-workbench" hidden>
+  <h2>Mesa de trabalho administrativa</h2>
+
+  <div class="notice">
+    Decisoes temporarias, exclusivamente em memoria.
+    Nenhuma alteracao sera aplicada ao cadastro.
+  </div>
+
+  <div class="grid" id="r3-metrics"></div>
+
+  <p>
+    <progress id="r3-progress"
+      max="100" value="0"
+      style="width:100%;height:18px">
+    </progress>
+  </p>
+
+  <p id="r3-progress-label"></p>
+
+  <label for="r3-filter">
+    Filtrar ocorrencias por decisao:
+  </label>
+
+  <select id="r3-filter"
+    style="width:100%;padding:12px;margin-top:8px">
+  </select>
+</section>
 <section class="panel" id="review-panel" hidden>
   <h2 id="review-title">Revisao individual</h2>
   <input id="review-search"
@@ -247,6 +301,7 @@ $("run").addEventListener("click",async () => {
     $("competence").textContent = data.competence;
     $("total").textContent = data.totalAlerts;
     $("status").textContent = "Simulacao concluida.";
+    r3Start(data.totalAlerts);
     renderAlerts();
 
   } catch {
@@ -306,7 +361,9 @@ function renderReview() {
   const term = $("review-search")
     .value.trim().toUpperCase();
 
-  const filtered = reviewRows.filter(r =>
+  const filtered = reviewRows
+    .filter(r => r3Matches(r))
+    .filter(r =>
     JSON.stringify(r).toUpperCase().includes(term)
   );
 
@@ -361,6 +418,7 @@ function renderReview() {
     }
 
     card.append(proposal);
+    card.append(r3Controls(r));
     host.append(card);
   }
 }
@@ -414,6 +472,263 @@ $("run").addEventListener("click",() => {
   reviewRows = [];
   $("review-panel").hidden = true;
   $("review-results").replaceChildren();
+});
+</script>
+<script id="r3-model">
+class ReviewWorkbench {
+  constructor() {
+    this.entries = new Map();
+  }
+
+  static statuses = [
+    "PENDING",
+    "ACCEPTED",
+    "REJECTED",
+    "WAITING_DOCUMENTS",
+    "IDENTITY_UNCONFIRMED"
+  ];
+
+  key(category, occurrence) {
+    if (typeof category !== "string" ||
+        !/^[A-Z][A-Z0-9_]*$/.test(category) ||
+        !Number.isSafeInteger(occurrence) ||
+        occurrence < 1) {
+      throw Error("INVALID_OCCURRENCE");
+    }
+
+    return category + ":" + occurrence;
+  }
+
+  get(category, occurrence) {
+    return {
+      ...(this.entries.get(
+        this.key(category, occurrence)
+      ) || {
+        status: "PENDING",
+        note: ""
+      })
+    };
+  }
+
+  set(category, occurrence, status, note = "") {
+    if (!ReviewWorkbench.statuses.includes(status))
+      throw Error("INVALID_REVIEW_STATUS");
+
+    if (typeof note !== "string" ||
+        note.length > 2000)
+      throw Error("INVALID_REVIEW_NOTE");
+
+    const key = this.key(category, occurrence);
+
+    if (status === "PENDING" && !note.trim()) {
+      this.entries.delete(key);
+      return;
+    }
+
+    this.entries.set(key, {
+      status,
+      note: note.trim()
+    });
+  }
+
+  summary(total) {
+    if (!Number.isSafeInteger(total) || total < 0)
+      throw Error("INVALID_TOTAL");
+
+    const counts = Object.fromEntries(
+      ReviewWorkbench.statuses.map(s => [s, 0])
+    );
+
+    for (const entry of this.entries.values())
+      counts[entry.status]++;
+
+    const reviewed = ReviewWorkbench.statuses
+      .filter(s => s !== "PENDING")
+      .reduce((n,s) => n + counts[s], 0);
+
+    if (reviewed > total)
+      throw Error("INVALID_REVIEW_TOTAL");
+
+    counts.PENDING = total - reviewed;
+
+    return {
+      total,
+      reviewed,
+      pending: total - reviewed,
+      progress: total ? reviewed / total : 0,
+      counts
+    };
+  }
+
+  hasWork() {
+    return this.entries.size > 0;
+  }
+
+  clear() {
+    this.entries.clear();
+  }
+}
+</script>
+<script>
+const r3 = new ReviewWorkbench();
+
+const r3Labels = {
+  PENDING: "Pendente",
+  ACCEPTED: "Aceita em simulacao",
+  REJECTED: "Rejeitada",
+  WAITING_DOCUMENTS: "Aguardando documentacao",
+  IDENTITY_UNCONFIRMED: "Identidade nao confirmada"
+};
+
+let r3Total = 0;
+
+function r3Start(total) {
+  r3Total = total;
+  $("r3-workbench").hidden = false;
+  r3Refresh();
+}
+
+function r3Refresh() {
+  const summary = r3.summary(r3Total);
+  const host = $("r3-metrics");
+  host.replaceChildren();
+
+  const metrics = [
+    ["Total", summary.total],
+    ["Analisadas", summary.reviewed],
+    ...Object.entries(summary.counts)
+      .map(([key,n]) => [r3Labels[key],n])
+  ];
+
+  for (const [label,n] of metrics) {
+    const card = document.createElement("div");
+    card.className = "metric";
+    card.textContent = label;
+
+    const value = document.createElement("strong");
+    value.textContent = n;
+
+    card.append(value);
+    host.append(card);
+  }
+
+  const percent = Math.round(
+    summary.progress * 100
+  );
+
+  $("r3-progress").value = percent;
+
+  $("r3-progress-label").textContent =
+    percent + "% analisado";
+}
+
+function r3Matches(row) {
+  const filter = $("r3-filter").value;
+
+  return filter === "ALL" ||
+    r3.get(row.category,row.occurrence).status
+      === filter;
+}
+
+function r3Controls(row) {
+  const current = r3.get(
+    row.category,row.occurrence
+  );
+
+  const box = document.createElement("div");
+  box.className = "r3-controls";
+
+  const title = document.createElement("strong");
+  title.textContent = "Decisao administrativa";
+  box.append(title);
+
+  const select = document.createElement("select");
+
+  for (const [value,label] of Object.entries(r3Labels)) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    select.append(option);
+  }
+
+  select.value = current.status;
+  select.setAttribute("aria-label",
+    "Classificacao administrativa");
+
+  const note = document.createElement("textarea");
+  note.value = current.note;
+  note.maxLength = 2000;
+  note.placeholder = "Fundamento ou observacao";
+  note.setAttribute("aria-label",
+    "Observacao administrativa");
+
+  const save = document.createElement("button");
+  save.textContent = "Registrar decisao simulada";
+
+  const feedback = document.createElement("small");
+  feedback.textContent =
+    "Situacao registrada: " +
+    r3Labels[current.status];
+
+  save.addEventListener("click",() => {
+    r3.set(
+      row.category,
+      row.occurrence,
+      select.value,
+      note.value
+    );
+
+    feedback.textContent =
+      "Decisao registrada somente em memoria.";
+
+    r3Refresh();
+
+    if (!r3Matches(row))
+      renderReview();
+  });
+
+  box.append(select,note,save,feedback);
+
+  return box;
+}
+
+const r3Filter = $("r3-filter");
+
+for (const [value,label] of [
+  ["ALL","Todas as decisoes"],
+  ...Object.entries(r3Labels)
+]) {
+  const option = document.createElement("option");
+  option.value = value;
+  option.textContent = label;
+  r3Filter.append(option);
+}
+
+r3Filter.addEventListener("change",renderReview);
+
+// Executado antes do manipulador de simulacao anterior.
+$("run").addEventListener("click",event => {
+  if (r3.hasWork() && !window.confirm(
+    "Uma nova simulacao descartara as decisoes " +
+    "temporarias anteriores. Continuar?"
+  )) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    return;
+  }
+
+  r3.clear();
+  r3Total = 0;
+  r3Filter.value = "ALL";
+  $("r3-workbench").hidden = true;
+
+}, true);
+
+window.addEventListener("beforeunload",event => {
+  if (r3.hasWork()) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
 });
 </script>
 </body>
