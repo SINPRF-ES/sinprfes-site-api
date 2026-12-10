@@ -51,7 +51,7 @@ function preview({cadastro,siga,d8Servidor,d8Pensionista}){
    add(p.status,p.recordId,p.cpf,{candidateIds:p.candidateIds,sourceTypes:[...new Set(p.links.map(x=>x.source))]});continue;
   }
   seen.add(r.id);
-  if(p.status==="CPF_COMPLETION_CANDIDATE")add("CPF_COMPLETION_CANDIDATE",r.id,p.cpf);
+  if(p.status==="CPF_COMPLETION_CANDIDATE")add("CPF_COMPLETION_CANDIDATE",r.id,p.cpf,{before:r.cpf||null,after:p.cpf});
   if(d.length>1)add("MULTIPLE_D8_ROWS",r.id,p.cpf);
   if(d.length&&r.arquivado_em)add("ARCHIVED_IN_D8",r.id,p.cpf);
   if(d.length&&r.situacao_sindical!=="FILIADO_SINPRF_ES")add("D8_MEMBERSHIP_REVIEW",r.id,p.cpf);
