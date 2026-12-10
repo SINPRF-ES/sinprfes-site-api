@@ -177,6 +177,21 @@ small { color: #69798c; }
     style="width:100%;padding:12px;margin-top:8px">
   </select>
 </section>
+<section class="panel" id="r31-panel" hidden>
+  <h2>Acompanhamento por categoria</h2>
+
+  <div class="grid" id="r31-summary"></div>
+
+  <p>
+    <label>
+      <input type="checkbox" id="r31-pending-only"
+        style="width:auto">
+      Mostrar somente categorias nao concluidas
+    </label>
+  </p>
+
+  <div id="r31-categories"></div>
+</section>
 <section class="panel" id="review-panel" hidden>
   <h2 id="review-title">Revisao individual</h2>
   <input id="review-search"
@@ -729,6 +744,151 @@ window.addEventListener("beforeunload",event => {
     event.preventDefault();
     event.returnValue = "";
   }
+});
+</script>
+<script id="r31-model">
+function categoryProgress(work, counts) {
+  return Object.entries(counts).map(([category,total]) => {
+    if (!Number.isSafeInteger(total) || total < 0)
+      throw Error("INVALID_CATEGORY_TOTAL");
+
+    let reviewed = 0;
+    let concluded = 0;
+    let waiting = 0;
+
+    for (let i = 1; i <= total; i++) {
+      const status = work.get(category,i).status;
+
+      if (status !== "PENDING")
+        reviewed++;
+
+      if (status === "ACCEPTED" ||
+          status === "REJECTED")
+        concluded++;
+
+      if (status === "WAITING_DOCUMENTS" ||
+          status === "IDENTITY_UNCONFIRMED")
+        waiting++;
+    }
+
+    return {
+      category,
+      total,
+      reviewed,
+      concluded,
+      waiting,
+      pending: total - reviewed,
+      progress: total ? reviewed / total : 0
+    };
+  });
+}
+</script>
+<script>
+function r31Refresh() {
+  const panel = $("r31-panel");
+
+  if (!result || $("r3-workbench").hidden) {
+    panel.hidden = true;
+    return;
+  }
+
+  const groups = categoryProgress(r3,result.counts);
+  panel.hidden = false;
+
+  const concluded = groups.reduce(
+    (n,g) => n + g.concluded,0
+  );
+
+  const waiting = groups.reduce(
+    (n,g) => n + g.waiting,0
+  );
+
+  const pending = groups.reduce(
+    (n,g) => n + g.pending,0
+  );
+
+  const summary = $("r31-summary");
+  summary.replaceChildren();
+
+  for (const [label,count] of [
+    ["Decisoes conclusivas",concluded],
+    ["Aguardando providencias",waiting],
+    ["Ainda nao analisadas",pending]
+  ]) {
+    const box = document.createElement("div");
+    box.className = "metric";
+    box.textContent = label;
+
+    const number = document.createElement("strong");
+    number.textContent = count;
+
+    box.append(number);
+    summary.append(box);
+  }
+
+  const host = $("r31-categories");
+  host.replaceChildren();
+
+  const onlyPending =
+    $("r31-pending-only").checked;
+
+  for (const group of groups) {
+    if (onlyPending &&
+        group.concluded === group.total)
+      continue;
+
+    const box = document.createElement("div");
+    box.style.padding = "12px 0";
+    box.style.borderBottom = "1px solid #e7ebf0";
+
+    const button = document.createElement("button");
+    button.className = "category-link";
+    button.textContent =
+      labels[group.category] || group.category;
+
+    button.addEventListener("click",() => {
+      $("r3-filter").value = "ALL";
+
+      openReview(
+        group.category,
+        labels[group.category] || group.category
+      );
+    });
+
+    box.append(button);
+
+    const caption = document.createElement("p");
+    caption.textContent =
+      group.reviewed + "/" + group.total +
+      " analisadas | " +
+      group.concluded + " conclusivas | " +
+      group.waiting + " aguardando";
+
+    box.append(caption);
+
+    const progress = document.createElement("progress");
+    progress.max = Math.max(1,group.total);
+    progress.value = group.reviewed;
+    progress.style.width = "100%";
+
+    box.append(progress);
+    host.append(box);
+  }
+}
+
+$("r31-pending-only").addEventListener(
+  "change",r31Refresh
+);
+
+const originalR3Refresh = r3Refresh;
+
+r3Refresh = function() {
+  originalR3Refresh();
+  r31Refresh();
+};
+
+$("run").addEventListener("click",() => {
+  $("r31-panel").hidden = true;
 });
 </script>
 </body>
