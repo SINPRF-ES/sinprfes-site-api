@@ -4,7 +4,7 @@
  */
 
 (function (global) {
-    const VERSION = "202405221000";
+    const VERSION = "202612110900";
     if (global.FiliadosAdmin && global.FiliadosAdmin.VERSION && global.FiliadosAdmin.VERSION >= VERSION) {
         return;
     }
@@ -96,6 +96,7 @@
 
     let perfilAtual = null;
     let handlersConfigurados = false;
+    let reconciliationAccessGeneration = 0;
 
     function toDateInputValue(v) {
         if (global.Formatters) return global.Formatters.toDateInputValue(v);
@@ -173,6 +174,95 @@
         }
 
         const canManageProfiles = ehGestao;
+        void (async () => {
+            const accessGeneration = ++reconciliationAccessGeneration;
+
+            const reconciliationButtonId = "btn-conciliacao-cadastral";
+            const existingButton = document.getElementById(
+                reconciliationButtonId
+            );
+
+            // Hide first; only the authenticated backend can enable the pilot.
+            if (existingButton) existingButton.hidden = true;
+            document.getElementById("conciliacao-institucional-panel")?.remove();
+            let reconciliationAvailable = false;
+            if (ehGestao) {
+                try {
+                    const access = await window.Api.apiFetch(
+                        "/api/filiados/conciliacao/acesso", { cache: "no-store" }
+                    );
+                    if (access?.ok) {
+                        const payload = await access.json();
+                        reconciliationAvailable = payload?.success === true &&
+                            payload?.data?.available === true;
+                    }
+                } catch (_) {
+                    // No availability response means no pilot exposure.
+                }
+            }
+            if (accessGeneration !== reconciliationAccessGeneration) return;
+            if (existingButton) existingButton.hidden = !reconciliationAvailable;
+
+            if (reconciliationAvailable && !existingButton) {
+                const toolbar = document.querySelector(".filiados-toolbar");
+
+                if (toolbar) {
+                    const button = document.createElement("button");
+                    button.type = "button";
+                    button.id = reconciliationButtonId;
+                    button.className = "btn btn-outline";
+                    button.textContent = "Conciliação cadastral";
+
+                    button.addEventListener("click", () => {
+                        const existing = document.getElementById(
+                            "conciliacao-institucional-panel"
+                        );
+
+                        if (existing) {
+                            existing.scrollIntoView({ behavior: "smooth" });
+                            return;
+                        }
+
+                        const panel = document.createElement("section");
+                        panel.id = "conciliacao-institucional-panel";
+
+                        const close = document.createElement("button");
+                        close.type = "button";
+                        close.className = "btn btn-outline";
+                        close.textContent = "Fechar conciliação";
+
+                        close.addEventListener("click", () => {
+                            if (window.confirm(
+                                "Fechar a mesa e descartar as decisões temporárias?"
+                            )) {
+                                panel.remove();
+                            }
+                        });
+
+                        const frame = document.createElement("iframe");
+                        frame.src = "/conciliacao-institucional.html";
+                        frame.title = "Mesa de conciliação cadastral";
+                        frame.style.width = "100%";
+                        frame.style.height = "85vh";
+                        frame.style.border = "0";
+
+                        panel.append(close, frame);
+
+                        toolbar.insertAdjacentElement(
+                            "afterend",
+                            panel
+                        );
+
+                        panel.scrollIntoView({
+                            behavior: "smooth"
+                        });
+                    });
+
+                    toolbar.append(button);
+                }
+            }
+
+        })();
 
         if (!handlersConfigurados) {
             const btnNovo = document.getElementById("btn-novo-filiado");

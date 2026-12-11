@@ -66,6 +66,28 @@ router.post("/",
 // =============================================================================
 // ROTAS ESPECÍFICAS POR ID
 // =============================================================================
+// Pilot access is additional to the existing institutional permission.
+const requireConciliacaoPermission = requirePermission("EDIT_FILIADO");
+const { requirePilotAccess } = require("../services/conciliacao/pilot.access");
+
+router.get(
+  "/conciliacao/acesso",
+  authMiddleware,
+  requireConciliacaoPermission,
+  requirePilotAccess,
+  (req, res) => res.json({ success: true, data: { available: true } })
+);
+
+router.use(
+  "/conciliacao",
+  require("../services/conciliacao/institutional.router")
+    .createConciliacaoRouter({
+      db: require("../config/db"),
+      authenticate: authMiddleware,
+      authorize: [requireConciliacaoPermission, requirePilotAccess]
+    })
+);
+
 router.get("/:id", authMiddleware, filiadosController.getFiliadoById);
 
 router.put(

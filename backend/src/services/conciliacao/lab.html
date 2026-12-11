@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SINPRF-ES | Conciliacao cadastral</title>
+<style>
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  color: #203047;
+  background: #eef2f6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { background: #142c48; color: white; padding: 28px; }
+main { max-width: 1100px; margin: auto; padding: 24px; }
+h1 { margin: 8px 0; font-size: 27px; }
+h2 { font-size: 19px; }
+.panel {
+  background: white; border: 1px solid #dce3eb;
+  border-radius: 12px; padding: 22px; margin-bottom: 18px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(175px,1fr));
+  gap: 12px;
+}
+.metric {
+  padding: 17px; background: #f6f8fb;
+  border: 1px solid #e3e8ef; border-radius: 8px;
+}
+.metric strong { display: block; font-size: 30px; margin-top: 7px; }
+button {
+  padding: 12px 18px; border: 0; border-radius: 7px;
+  font-weight: 600; background: #174d83; color: white; cursor: pointer;
+}
+button:disabled { opacity: .5; cursor: default; }
+.notice {
+  padding: 12px; border-radius: 7px;
+  background: #fff5d9; color: #785614; margin-bottom: 16px;
+}
+input {
+  width: 100%; padding: 12px;
+  border: 1px solid #ccd5df; border-radius: 7px;
+}
+table { border-collapse: collapse; width: 100%; margin-top: 14px; }
+td,th { padding: 13px 8px; border-bottom: 1px solid #e7ebf0; text-align: left; }
+td:last-child,th:last-child { text-align: right; }
+.track { background: #e9eef5; border-radius: 5px; height: 7px; margin-top: 7px; }
+.bar { background: #497db2; height: 7px; border-radius: 5px; }
+small { color: #69798c; }
+</style>
+<style>
+.review-card {
+  border:1px solid #dce3eb;
+  border-radius:9px;
+  padding:16px;
+  margin:14px 0;
+}
+.review-card h3 { margin:0 0 12px; }
+.compare {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+  gap:10px;
+}
+.compare-box {
+  padding:13px;
+  background:#f4f7fa;
+  border-radius:7px;
+  overflow-wrap:anywhere;
+}
+.compare-box p { margin:5px 0; font-size:14px; }
+.category-link {
+  background:none;
+  color:#174d83;
+  padding:0;
+  text-align:left;
+  text-decoration:underline;
+}
+.proposal {
+  background:#fff5d9;
+  border-radius:7px;
+  padding:12px;
+  margin-top:10px;
+}
+</style>
+<style>
+.r3-controls {
+  padding:16px;
+  margin-top:12px;
+  border:1px solid #dce3eb;
+  border-radius:8px;
+}
+.r3-controls select,
+.r3-controls textarea {
+  width:100%;
+  padding:10px;
+  border:1px solid #ccd5df;
+  border-radius:6px;
+  margin:8px 0;
+}
+.r3-controls textarea {
+  min-height:80px;
+  resize:vertical;
+}
+.r3-controls button {
+  margin-top:6px;
+}
+.r3-controls small {
+  display:block;
+  margin-top:8px;
+}
+</style>
+</head>
+<body>
+<header>
+  SINPRF-ES | Laboratorio administrativo
+  <h1>Concilia&ccedil;&atilde;o cadastral</h1>
+  SIGA, D8 e cadastro interno
+</header>
+<main>
+  <div class="notice">
+    MODO SIMULA&Ccedil;&Atilde;O EXCLUSIVO.
+    Nenhuma altera&ccedil;&atilde;o cadastral ser&aacute; aplicada.
+  </div>
+
+  <section class="panel">
+    <h2>Fontes documentais</h2>
+    <div class="grid" id="sources"></div>
+    <p id="status" role="status">Aguardando processamento.</p>
+    <button id="run">Executar simula&ccedil;&atilde;o</button>
+  </section>
+
+  <section class="panel">
+    <h2>Resultado consolidado</h2>
+    <div class="grid">
+      <div class="metric">Compet&ecirc;ncia<strong id="competence">-</strong></div>
+      <div class="metric">Ocorr&ecirc;ncias<strong id="total">-</strong></div>
+      <div class="metric">Altera&ccedil;&otilde;es aplicadas<strong>0</strong></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Ocorr&ecirc;ncias para revis&atilde;o</h2>
+    <input id="filter" placeholder="Pesquisar categoria">
+    <table>
+      <thead><tr><th>Categoria</th><th>Quantidade</th></tr></thead>
+      <tbody id="alerts"></tbody>
+    </table>
+    <p><small>Uma pessoa pode gerar mais de uma ocorrencia.</small></p>
+  </section>
+<section class="panel" id="r3-workbench" hidden>
+  <h2>Mesa de trabalho administrativa</h2>
+
+  <div class="notice">
+    Decisoes temporarias, exclusivamente em memoria.
+    Nenhuma alteracao sera aplicada ao cadastro.
+  </div>
+
+  <div class="grid" id="r3-metrics"></div>
+
+  <p>
+    <progress id="r3-progress"
+      max="100" value="0"
+      style="width:100%;height:18px">
+    </progress>
+  </p>
+
+  <p id="r3-progress-label"></p>
+
+  <label for="r3-filter">
+    Filtrar ocorrencias por decisao:
+  </label>
+
+  <select id="r3-filter"
+    style="width:100%;padding:12px;margin-top:8px">
+  </select>
+</section>
+<section class="panel" id="r31-panel" hidden>
+  <h2>Acompanhamento por categoria</h2>
+
+  <div class="grid" id="r31-summary"></div>
+
+  <p>
+    <label>
+      <input type="checkbox" id="r31-pending-only"
+        style="width:auto">
+      Mostrar somente categorias nao concluidas
+    </label>
+  </p>
+
+  <div id="r31-categories"></div>
+</section>
+<section class="panel" id="review-panel" hidden>
+  <h2 id="review-title">Revisao individual</h2>
+  <input id="review-search"
+         placeholder="Pesquisar nome ou registro">
+  <p id="review-status" role="status"></p>
+  <div id="review-results"></div>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const labels = {
+  NEW_CANDIDATE: "Possiveis novos cadastros",
+  UNMAPPED_UNIT: "Lotacoes nao mapeadas",
+  CPF_COMPLETION_CANDIDATE: "Complementacao de CPF",
+  FUNCTIONAL_STATUS_REVIEW: "Revisao da situacao funcional",
+  ARCHIVED_IN_D8: "Arquivados presentes no D8",
+  MEMBER_ABSENT_D8: "Filiados ausentes no D8",
+  IDENTITY_CONFLICT: "Conflitos de identidade",
+  SIAPE_COMPLETION_CANDIDATE: "Complementacao de SIAPE",
+  MULTIPLE_FUNCTIONAL_LINKS: "Multiplos vinculos",
+  UNIT_REVIEW: "Revisao de lotacao",
+  SIAPE_NAME_REVIEW: "Revisao SIAPE e nome",
+  D8_MEMBERSHIP_REVIEW: "Revisao de filiacao",
+  PENSION_ORIGINATOR_REVIEW: "Instituidores de pensao",
+  NO_ACTIVE_FUNCTIONAL_LINK: "Sem vinculo ativo",
+  NAME_ONLY_REVIEW: "Revisao nominal",
+  D8_SERVER_ABSENT_SIGA: "Servidores D8 ausentes no SIGA",
+  SIAPE_CONFLICT: "Conflitos de SIAPE",
+  CADASTRO_UNMATCHED_REVIEW: "Cadastro sem correspondencia"
+};
+
+let result = null;
+
+function renderAlerts() {
+  $("alerts").replaceChildren();
+  if (!result) return;
+
+  const term = $("filter").value.toLowerCase();
+  const entries = Object.entries(result.counts)
+    .sort((a,b) => b[1] - a[1]);
+
+  const max = Math.max(1, ...entries.map(x => x[1]));
+
+  for (const [code,count] of entries) {
+    const label = labels[code] || code;
+    if (!(label+" "+code).toLowerCase().includes(term))
+      continue;
+
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    const categoryButton = document.createElement("button");
+    categoryButton.className = "category-link";
+    categoryButton.textContent = label;
+    categoryButton.addEventListener("click",
+      () => openReview(code,label));
+    td.append(categoryButton);
+
+    const track = document.createElement("div");
+    track.className = "track";
+
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    bar.style.width = (count/max*100)+"%";
+
+    track.append(bar);
+    td.append(track);
+
+    const number = document.createElement("td");
+    number.textContent = count;
+
+    tr.append(td,number);
+    $("alerts").append(tr);
+  }
+}
+
+$("filter").addEventListener("input",renderAlerts);
+
+$("run").addEventListener("click",async () => {
+  $("run").disabled = true;
+  $("status").textContent = "Processando documentos...";
+  result = null;
+  $("sources").replaceChildren();
+  $("competence").textContent = "-";
+  $("total").textContent = "-";
+  renderAlerts();
+
+  try {
+    const response = await fetch("/conciliacao/simular", {
+      method: "POST",
+      cache: "no-store"
+    });
+
+    if (!response.ok) throw Error("SIMULATION_FAILED");
+
+    const data = await response.json();
+
+    if (data.mode !== "SIMULATION" ||
+        data.persistence !== "NONE")
+      throw Error("INVALID_MODE");
+
+    result = data;
+
+    const names = {
+      cadastro: "Cadastro interno",
+      siga: "SIGA",
+      d8Servidor: "D8 Servidores",
+      d8Pensionista: "D8 Pensionistas"
+    };
+
+    for (const [key,name] of Object.entries(names)) {
+      const card = document.createElement("div");
+      card.className = "metric";
+      card.textContent = name;
+
+      const number = document.createElement("strong");
+      number.textContent = data.sources[key];
+
+      card.append(number);
+      $("sources").append(card);
+    }
+
+    $("competence").textContent = data.competence;
+    $("total").textContent = data.totalAlerts;
+    $("status").textContent = "Simulacao concluida.";
+    r3Start(data.totalAlerts);
+    renderAlerts();
+
+  } catch {
+    $("status").textContent = "Falha no processamento. Consulte o laboratorio.";
+  } finally {
+    $("run").disabled = false;
+  }
+});
+</script>
+<script>
+let reviewRows = [];
+let reviewRequest = 0;
+
+function appendField(box,label,value) {
+  if (value === null || value === undefined)
+    return;
+
+  const p = document.createElement("p");
+  p.textContent = label + ": " + value;
+  box.append(p);
+}
+
+function sourceCard(title,records) {
+  const box = document.createElement("div");
+  box.className = "compare-box";
+
+  const heading = document.createElement("strong");
+  heading.textContent = title;
+  box.append(heading);
+
+  if (!records.length) {
+    appendField(box,"Registro","Nao localizado");
+    return box;
+  }
+
+  for (const record of records) {
+    box.append(document.createElement("hr"));
+
+    appendField(box,"Nome",record.nome);
+    appendField(box,"CPF",record.cpf);
+    appendField(box,"SIAPE",record.siape);
+    appendField(box,"Lotacao",record.lotacao);
+    appendField(box,"Situacao",record.situacao);
+    appendField(box,"Filiacao",record.situacaoSindical);
+    appendField(box,"Vinculo ativo",record.vinculoAtivo);
+    appendField(box,"Tipo",record.tipo);
+    appendField(box,"Pagina",record.page);
+  }
+
+  return box;
+}
+
+function renderReview() {
+  const host = $("review-results");
+  host.replaceChildren();
+
+  const term = $("review-search")
+    .value.trim().toUpperCase();
+
+  const filtered = reviewRows
+    .filter(r => r3Matches(r))
+    .filter(r =>
+    JSON.stringify(r).toUpperCase().includes(term)
+  );
+
+  $("review-status").textContent =
+    filtered.length + " ocorrencias para revisao";
+
+  for (const r of filtered) {
+    const card = document.createElement("article");
+    card.className = "review-card";
+
+    const heading = document.createElement("h3");
+
+    heading.textContent = "#" + r.occurrence + " - " +
+      (r.cadastro?.nome ||
+       r.siga[0]?.nome ||
+       r.d8[0]?.nome ||
+       "Identidade pendente");
+
+    card.append(heading);
+
+    appendField(card,"Classificacao",r.identityStatus);
+
+    const grid = document.createElement("div");
+    grid.className = "compare";
+
+    grid.append(
+      sourceCard("Cadastro interno",
+        r.cadastro ? [r.cadastro] : []),
+      sourceCard("SIGA",r.siga),
+      sourceCard("D8",r.d8)
+    );
+
+    card.append(grid);
+
+    if (r.candidates.length) {
+      card.append(sourceCard(
+        "Cadastros candidatos",r.candidates
+      ));
+    }
+
+    const proposal = document.createElement("div");
+    proposal.className = "proposal";
+
+    appendField(proposal,"Valor atual",r.before);
+    appendField(proposal,"Valor proposto",r.after);
+    appendField(proposal,"Origem",r.sourceUnit);
+    appendField(proposal,"Estado","Pendente de revisao");
+
+    if (r.sourceUnit === "RECDEX-ES") {
+      appendField(proposal,"Regra",
+        "Cedido - fora da base de aparelhamento");
+    }
+
+    card.append(proposal);
+    card.append(r3Controls(r));
+    host.append(card);
+  }
+}
+
+async function openReview(code,label) {
+  const request = ++reviewRequest;
+
+  $("review-panel").hidden = false;
+  $("review-title").textContent = label;
+  $("review-search").value = "";
+  $("review-results").replaceChildren();
+  $("review-status").textContent = "Carregando...";
+  reviewRows = [];
+
+  try {
+    const response = await fetch(
+      "/conciliacao/revisar?categoria=" +
+      encodeURIComponent(code),
+      { cache:"no-store" }
+    );
+
+    if (!response.ok) throw Error("REVIEW_FAILED");
+
+    const data = await response.json();
+
+    if (request !== reviewRequest) return;
+
+    if (data.mode !== "SIMULATION" ||
+        data.persistence !== "NONE")
+      throw Error("INVALID_MODE");
+
+    reviewRows = data.rows;
+    renderReview();
+
+    $("review-panel").scrollIntoView({
+      behavior:"smooth"
+    });
+  } catch {
+    if (request === reviewRequest)
+      $("review-status").textContent =
+        "Falha na consulta da categoria.";
+  }
+}
+
+$("review-search").addEventListener(
+  "input",renderReview
+);
+
+$("run").addEventListener("click",() => {
+  reviewRequest++;
+  reviewRows = [];
+  $("review-panel").hidden = true;
+  $("review-results").replaceChildren();
+});
+</script>
+<script id="r3-model">
+class ReviewWorkbench {
+  constructor() {
+    this.entries = new Map();
+  }
+
+  static statuses = [
+    "PENDING",
+    "ACCEPTED",
+    "REJECTED",
+    "WAITING_DOCUMENTS",
+    "IDENTITY_UNCONFIRMED"
+  ];
+
+  key(category, occurrence) {
+    if (typeof category !== "string" ||
+        !/^[A-Z][A-Z0-9_]*$/.test(category) ||
+        !Number.isSafeInteger(occurrence) ||
+        occurrence < 1) {
+      throw Error("INVALID_OCCURRENCE");
+    }
+
+    return category + ":" + occurrence;
+  }
+
+  get(category, occurrence) {
+    return {
+      ...(this.entries.get(
+        this.key(category, occurrence)
+      ) || {
+        status: "PENDING",
+        note: ""
+      })
+    };
+  }
+
+  set(category, occurrence, status, note = "") {
+    if (!ReviewWorkbench.statuses.includes(status))
+      throw Error("INVALID_REVIEW_STATUS");
+
+    if (typeof note !== "string" ||
+        note.length > 2000)
+      throw Error("INVALID_REVIEW_NOTE");
+
+    const key = this.key(category, occurrence);
+
+    if (status === "PENDING" && !note.trim()) {
+      this.entries.delete(key);
+      return;
+    }
+
+    this.entries.set(key, {
+      status,
+      note: note.trim()
+    });
+  }
+
+  summary(total) {
+    if (!Number.isSafeInteger(total) || total < 0)
+      throw Error("INVALID_TOTAL");
+
+    const counts = Object.fromEntries(
+      ReviewWorkbench.statuses.map(s => [s, 0])
+    );
+
+    for (const entry of this.entries.values())
+      counts[entry.status]++;
+
+    const reviewed = ReviewWorkbench.statuses
+      .filter(s => s !== "PENDING")
+      .reduce((n,s) => n + counts[s], 0);
+
+    if (reviewed > total)
+      throw Error("INVALID_REVIEW_TOTAL");
+
+    counts.PENDING = total - reviewed;
+
+    return {
+      total,
+      reviewed,
+      pending: total - reviewed,
+      progress: total ? reviewed / total : 0,
+      counts
+    };
+  }
+
+  hasWork() {
+    return this.entries.size > 0;
+  }
+
+  clear() {
+    this.entries.clear();
+  }
+}
+</script>
+<script>
+const r3 = new ReviewWorkbench();
+
+const r3Labels = {
+  PENDING: "Pendente",
+  ACCEPTED: "Aceita em simulacao",
+  REJECTED: "Rejeitada",
+  WAITING_DOCUMENTS: "Aguardando documentacao",
+  IDENTITY_UNCONFIRMED: "Identidade nao confirmada"
+};
+
+let r3Total = 0;
+
+function r3Start(total) {
+  r3Total = total;
+  $("r3-workbench").hidden = false;
+  r3Refresh();
+}
+
+function r3Refresh() {
+  const summary = r3.summary(r3Total);
+  const host = $("r3-metrics");
+  host.replaceChildren();
+
+  const metrics = [
+    ["Total", summary.total],
+    ["Analisadas", summary.reviewed],
+    ...Object.entries(summary.counts)
+      .map(([key,n]) => [r3Labels[key],n])
+  ];
+
+  for (const [label,n] of metrics) {
+    const card = document.createElement("div");
+    card.className = "metric";
+    card.textContent = label;
+
+    const value = document.createElement("strong");
+    value.textContent = n;
+
+    card.append(value);
+    host.append(card);
+  }
+
+  const percent = Math.round(
+    summary.progress * 100
+  );
+
+  $("r3-progress").value = percent;
+
+  $("r3-progress-label").textContent =
+    percent + "% analisado";
+}
+
+function r3Matches(row) {
+  const filter = $("r3-filter").value;
+
+  return filter === "ALL" ||
+    r3.get(row.category,row.occurrence).status
+      === filter;
+}
+
+function r3Controls(row) {
+  const current = r3.get(
+    row.category,row.occurrence
+  );
+
+  const box = document.createElement("div");
+  box.className = "r3-controls";
+
+  const title = document.createElement("strong");
+  title.textContent = "Decisao administrativa";
+  box.append(title);
+
+  const select = document.createElement("select");
+
+  for (const [value,label] of Object.entries(r3Labels)) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    select.append(option);
+  }
+
+  select.value = current.status;
+  select.setAttribute("aria-label",
+    "Classificacao administrativa");
+
+  const note = document.createElement("textarea");
+  note.value = current.note;
+  note.maxLength = 2000;
+  note.placeholder = "Fundamento ou observacao";
+  note.setAttribute("aria-label",
+    "Observacao administrativa");
+
+  const save = document.createElement("button");
+  save.textContent = "Registrar decisao simulada";
+
+  const feedback = document.createElement("small");
+  feedback.textContent =
+    "Situacao registrada: " +
+    r3Labels[current.status];
+
+  save.addEventListener("click",() => {
+    r3.set(
+      row.category,
+      row.occurrence,
+      select.value,
+      note.value
+    );
+
+    feedback.textContent =
+      "Decisao registrada somente em memoria.";
+
+    r3Refresh();
+
+    if (!r3Matches(row))
+      renderReview();
+  });
+
+  box.append(select,note,save,feedback);
+
+  return box;
+}
+
+const r3Filter = $("r3-filter");
+
+for (const [value,label] of [
+  ["ALL","Todas as decisoes"],
+  ...Object.entries(r3Labels)
+]) {
+  const option = document.createElement("option");
+  option.value = value;
+  option.textContent = label;
+  r3Filter.append(option);
+}
+
+r3Filter.addEventListener("change",renderReview);
+
+// Executado antes do manipulador de simulacao anterior.
+$("run").addEventListener("click",event => {
+  if (r3.hasWork() && !window.confirm(
+    "Uma nova simulacao descartara as decisoes " +
+    "temporarias anteriores. Continuar?"
+  )) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    return;
+  }
+
+  r3.clear();
+  r3Total = 0;
+  r3Filter.value = "ALL";
+  $("r3-workbench").hidden = true;
+
+}, true);
+
+window.addEventListener("beforeunload",event => {
+  if (r3.hasWork()) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
+</script>
+<script id="r31-model">
+function categoryProgress(work, counts) {
+  return Object.entries(counts).map(([category,total]) => {
+    if (!Number.isSafeInteger(total) || total < 0)
+      throw Error("INVALID_CATEGORY_TOTAL");
+
+    let reviewed = 0;
+    let concluded = 0;
+    let waiting = 0;
+
+    for (let i = 1; i <= total; i++) {
+      const status = work.get(category,i).status;
+
+      if (status !== "PENDING")
+        reviewed++;
+
+      if (status === "ACCEPTED" ||
+          status === "REJECTED")
+        concluded++;
+
+      if (status === "WAITING_DOCUMENTS" ||
+          status === "IDENTITY_UNCONFIRMED")
+        waiting++;
+    }
+
+    return {
+      category,
+      total,
+      reviewed,
+      concluded,
+      waiting,
+      pending: total - reviewed,
+      progress: total ? reviewed / total : 0
+    };
+  });
+}
+</script>
+<script>
+function r31Refresh() {
+  const panel = $("r31-panel");
+
+  if (!result || $("r3-workbench").hidden) {
+    panel.hidden = true;
+    return;
+  }
+
+  const groups = categoryProgress(r3,result.counts);
+  panel.hidden = false;
+
+  const concluded = groups.reduce(
+    (n,g) => n + g.concluded,0
+  );
+
+  const waiting = groups.reduce(
+    (n,g) => n + g.waiting,0
+  );
+
+  const pending = groups.reduce(
+    (n,g) => n + g.pending,0
+  );
+
+  const summary = $("r31-summary");
+  summary.replaceChildren();
+
+  for (const [label,count] of [
+    ["Decisoes conclusivas",concluded],
+    ["Aguardando providencias",waiting],
+    ["Ainda nao analisadas",pending]
+  ]) {
+    const box = document.createElement("div");
+    box.className = "metric";
+    box.textContent = label;
+
+    const number = document.createElement("strong");
+    number.textContent = count;
+
+    box.append(number);
+    summary.append(box);
+  }
+
+  const host = $("r31-categories");
+  host.replaceChildren();
+
+  const onlyPending =
+    $("r31-pending-only").checked;
+
+  for (const group of groups) {
+    if (onlyPending &&
+        group.concluded === group.total)
+      continue;
+
+    const box = document.createElement("div");
+    box.style.padding = "12px 0";
+    box.style.borderBottom = "1px solid #e7ebf0";
+
+    const button = document.createElement("button");
+    button.className = "category-link";
+    button.textContent =
+      labels[group.category] || group.category;
+
+    button.addEventListener("click",() => {
+      $("r3-filter").value = "ALL";
+
+      openReview(
+        group.category,
+        labels[group.category] || group.category
+      );
+    });
+
+    box.append(button);
+
+    const caption = document.createElement("p");
+    caption.textContent =
+      group.reviewed + "/" + group.total +
+      " analisadas | " +
+      group.concluded + " conclusivas | " +
+      group.waiting + " aguardando";
+
+    box.append(caption);
+
+    const progress = document.createElement("progress");
+    progress.max = Math.max(1,group.total);
+    progress.value = group.reviewed;
+    progress.style.width = "100%";
+
+    box.append(progress);
+    host.append(box);
+  }
+}
+
+$("r31-pending-only").addEventListener(
+  "change",r31Refresh
+);
+
+const originalR3Refresh = r3Refresh;
+
+r3Refresh = function() {
+  originalR3Refresh();
+  r31Refresh();
+};
+
+$("run").addEventListener("click",() => {
+  $("r31-panel").hidden = true;
+});
+</script>
+</body>
+</html>

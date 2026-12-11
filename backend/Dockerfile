@@ -13,6 +13,12 @@ COPY scripts/check-root-deps.js ./scripts/check-root-deps.js
 
 RUN pnpm install --prod --no-frozen-lockfile
 RUN pnpm exec playwright install --with-deps chromium
+
+# Explicit PDF extraction dependency for cadastral reconciliation.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends poppler-utils \
+    && pdftotext -v \
+    && rm -rf /var/lib/apt/lists/*
 RUN pnpm store prune
 
 COPY . .
