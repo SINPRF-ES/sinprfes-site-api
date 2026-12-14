@@ -14,6 +14,8 @@ function index(rows,key){
  for(const row of rows){const k=key(row);if(k){if(!out.has(k))out.set(k,[]);out.get(k).push(row);}}
  return out;
 }
+// D8 pension rows do not establish the holder or identifier namespace.
+function uncertainPension(row){return row.tipo==="PENSIONISTA";}
 function matchIdentities(cadastro,documentRows){
  const byCpf=index(cadastro,r=>validCpf(r.cpf));
  const bySiape=index(cadastro,r=>siape(r.siape));
@@ -23,14 +25,15 @@ function matchIdentities(cadastro,documentRows){
  const proposals=[];
  for(const [id,links] of groups){
   const exact=byCpf.get(id)||[];
-  const registrations=new Set(links.map(r=>siape(r.siape)).filter(Boolean));
+  const registrations=new Set(links.filter(r=>!uncertainPension(r)).map(r=>siape(r.siape)).filter(Boolean));
   const candidates=[...new Set([...registrations].flatMap(s=>bySiape.get(s)||[]))];
   const names=new Set(links.map(r=>nameKey(r.nome)).filter(Boolean));
   const nameCandidates=[...new Set([...names].flatMap(n=>byName.get(n)||[]))];
-  let status,record=null;
+  let status,record=null,identifierReview=false;
   if(exact.length>1){status="AMBIGUOUS_CPF";}
   else if(exact.length===1){
    record=exact[0];
+   identifierReview=links.some(uncertainPension)&&Boolean(String(record.siape??"").trim());
    const s=siape(record.siape);
    status=candidates.some(r=>r!==record)?"IDENTITY_CONFLICT":
     s&&registrations.size&&!registrations.has(s)?"SIAPE_CONFLICT":"CPF_MATCH";
@@ -41,7 +44,7 @@ function matchIdentities(cadastro,documentRows){
      names.has(nameKey(record.nome))?"CPF_COMPLETION_CANDIDATE":"SIAPE_NAME_REVIEW";
   }else if(nameCandidates.length){status="NAME_ONLY_REVIEW";}
   else{status="NEW_CANDIDATE";}
-  proposals.push({cpf:id,links,status,recordId:record?.id??null,candidateIds:[...new Set([...exact,...candidates,...nameCandidates].map(r=>r.id))]});
+  proposals.push({cpf:id,links,status,identifierReview,recordId:record?.id??null,candidateIds:[...new Set([...exact,...candidates,...nameCandidates].map(r=>r.id))]});
  }
  // Two source persons must never claim the same existing record.
  const claimed=index(proposals,r=>r.recordId===null?null:String(r.recordId));

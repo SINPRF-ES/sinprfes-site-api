@@ -55,6 +55,7 @@ function preview({cadastro,siga,d8Servidor,d8Pensionista,allowPartial=false}){
   for(const id of p.candidateIds)reserved.add(id);
   const r=records.get(p.recordId);
   const s=p.links.filter(x=>x.source==="SIGA"), d=p.links.filter(x=>x.source==="D8");
+  if(p.identifierReview)add("FUNCTIONAL_IDENTIFIER_REVIEW",p.recordId,p.cpf,{candidateIds:p.candidateIds});
   if(!["CPF_MATCH","CPF_COMPLETION_CANDIDATE"].includes(p.status)){
    add(p.status,p.recordId,p.cpf,{candidateIds:p.candidateIds,sourceTypes:[...new Set(p.links.map(x=>x.source))]});continue;
   }

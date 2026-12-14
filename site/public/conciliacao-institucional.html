@@ -248,6 +248,7 @@ const labels = {
   NAME_ONLY_REVIEW: "Revisao nominal",
   D8_SERVER_ABSENT_SIGA: "Servidores D8 ausentes no SIGA",
   SIAPE_CONFLICT: "Conflitos de SIAPE",
+  FUNCTIONAL_IDENTIFIER_REVIEW: "Identificadores funcionais a validar",
   CADASTRO_UNMATCHED_REVIEW: "Cadastro sem correspondencia",
   MULTIPLE_D8_ROWS: "Múltiplos registros D8",
   AMBIGUOUS_CPF: "CPF ambíguo",
@@ -523,6 +524,12 @@ const reviewGuidance = Object.freeze({
     "Confira a abrangência do SIGA, a competência e os dados funcionais do servidor.",
     "tipo siape nome"
   ],
+  "FUNCTIONAL_IDENTIFIER_REVIEW": [
+    "Identificação por CPF; matrícula pendente de validação",
+    "O CPF corresponde a um cadastro, mas o campo SIAPE do D8 de pensionistas não comprova o tipo nem a titularidade do identificador. A igualdade ou diferença textual não estabelece equivalência.",
+    "Confira a matrícula do pensionista e a do instituidor em fonte oficial antes de propor qualquer alteração. Preserve os valores originais.",
+    "siape nome cpf tipo"
+  ],
   "SIAPE_CONFLICT": [
     "Divergência de matrícula SIAPE",
     "O motor encontrou um único cadastro pelo CPF válido, mas a matrícula interna válida não aparece entre as matrículas documentais válidas dessa identidade.",
@@ -581,7 +588,7 @@ function siapeKey(value) {
 function siapeDiverges(row) {
   if(row.category !== "SIAPE_CONFLICT")return false;
   const current=siapeKey(row.cadastro?.siape);
-  const documented=[...row.siga,...row.d8].map(r=>siapeKey(r.siape)).filter(Boolean);
+  const documented=[...row.siga,...row.d8.filter(r=>r.tipo!=="PENSIONISTA")].map(r=>siapeKey(r.siape)).filter(Boolean);
   return Boolean(current && documented.length && !documented.includes(current));
 }
 </script>
@@ -644,7 +651,7 @@ function renderGuidance(card,row) {
   reviewText(intro,"strong","Por que foi sinalizado?");
   reviewText(intro,"p",g.reason);
   if(row.category === "SIAPE_CONFLICT" && siapeDiverges(row)) {
-    const matriculas=[...new Set([...row.siga,...row.d8].map(r=>siapeKey(r.siape)).filter(Boolean))];
+    const matriculas=[...new Set([...row.siga,...row.d8.filter(r=>r.tipo!=="PENSIONISTA")].map(r=>siapeKey(r.siape)).filter(Boolean))];
     reviewText(intro,"p","SIAPE interno: "+reviewValue(row.cadastro.siape)+" · SIAPE nas fontes: "+matriculas.join(", "),"review-difference");
   }
   card.append(intro);

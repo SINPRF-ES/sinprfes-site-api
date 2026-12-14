@@ -20,12 +20,13 @@ function parseD8(pages){
   expected=count;total=cents;
   for(const raw of page.split(/\r?\n/)){
    const line=raw.trim();if(!/^\d{2}\/\d{4}\b/.test(line))continue;
-   const m=/^(\d{2}\/\d{4})\s+(\d{1,7})\s+(.+?)\s+R\$\s*([\d.,]+)\s+(\d{3}\.\d{3}\.\d{3}-\d{2})\s+(\S+)\s*(.*?)\s*(SERVIDOR|PENSIONISTA)$/.exec(line);
+   const m=/^(\d{2}\/\d{4})\s+(\d{1,9})\s+(.+?)\s+R\$\s*([\d.,]+)\s+(\d{3}\.\d{3}\.\d{3}-\d{2})\s+(\S+)\s*(.*?)\s*(SERVIDOR|PENSIONISTA)$/.exec(line);
    if(!m)fail("D8_ROW_FORMAT");
    if(!/^(0[1-9]|1[0-2])\//.test(m[1]))fail("D8_COMPETENCE");
    if((competence&&competence!==m[1])||(type&&type!==m[8]))fail("D8_MIXED_SOURCE");
    competence=m[1];type=m[8];
-   rows.push({competence,siape:siape(m[2]),nome:m[3].trim(),centavos:money(m[4]),cpf:cpf(m[5]),orgao:m[6],lotacao:m[7].trim()||null,tipo:type,page:Number(footer[3])});
+   if(type==="SERVIDOR" && m[2].length>7)fail("D8_ROW_FORMAT");
+   rows.push({competence,siape:type==="PENSIONISTA"?m[2]:siape(m[2]),siapeOriginal:m[2],nome:m[3].trim(),centavos:money(m[4]),cpf:cpf(m[5]),orgao:m[6],lotacao:m[7].trim()||null,tipo:type,page:Number(footer[3])});
   }
  }
  if(rows.length!==expected||rows.reduce((s,r)=>s+r.centavos,0)!==total)fail("D8_TOTAL_MISMATCH");

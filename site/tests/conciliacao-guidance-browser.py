@@ -6,7 +6,7 @@ with sync_playwright() as p:
  page=b.new_page(viewport={'width':1280,'height':950}); errors=[]
  page.on('pageerror',lambda e:errors.append(str(e)))
  page.set_content((Path(__file__).resolve().parent.parent/'public/conciliacao-institucional.html').read_text(encoding='utf-8'))
- page.evaluate('''() => {result={mode:'SIMULATION',persistence:'NONE',counts:{SIAPE_CONFLICT:1},sources:{cadastro:1,siga:null,d8Servidor:null,d8Pensionista:1},reviews:{}}; const row={occurrence:1,category:'SIAPE_CONFLICT',identityStatus:'SIAPE_CONFLICT',cadastro:{id:1,nome:'Pessoa Sintética',cpf:'***.***.***-25',siape:'0123456',situacao:'PENSIONISTA'},candidates:[{id:'1',nome:'Pessoa Sintética'},{id:2,nome:'Outro candidato'}],siga:[],d8:[{nome:'Pessoa Sintética',cpf:'***.***.***-25',siape:'0654321',tipo:'PENSIONISTA',page:1}],before:null,after:null,sourceUnit:null};result.reviews.SIAPE_CONFLICT={mode:'SIMULATION',persistence:'NONE',rows:[row]};r3Start(1);renderAlerts();}''')
+ page.evaluate('''() => {result={mode:'SIMULATION',persistence:'NONE',counts:{SIAPE_CONFLICT:1},sources:{cadastro:1,siga:null,d8Servidor:null,d8Pensionista:1},reviews:{}}; const row={occurrence:1,category:'SIAPE_CONFLICT',identityStatus:'SIAPE_CONFLICT',cadastro:{id:1,nome:'Pessoa Sintética',cpf:'***.***.***-25',siape:'0123456',situacao:'PENSIONISTA'},candidates:[{id:'1',nome:'Pessoa Sintética'},{id:2,nome:'Outro candidato'}],siga:[],d8:[{nome:'Pessoa Sintética',cpf:'***.***.***-25',siape:'0654321',tipo:'SERVIDOR',page:1}],before:null,after:null,sourceUnit:null};result.reviews.SIAPE_CONFLICT={mode:'SIMULATION',persistence:'NONE',rows:[row]};r3Start(1);renderAlerts();}''')
  page.evaluate('openReview("SIAPE_CONFLICT","Conflitos de SIAPE")')
  assert page.locator('.review-card').count()==1
  assert page.locator('.review-difference').count()==3
@@ -24,7 +24,7 @@ with sync_playwright() as p:
   page.locator('.review-card').screenshot(path=os.environ['CONCILIACAO_SCREENSHOT'])
  # All known categories and a fallback render without exception.
  count=page.evaluate('''() => {let n=0;for(const category of [...Object.keys(reviewGuidance),"UNKNOWN"]){const row={occurrence:1,category,cadastro:null,candidates:[],siga:[],d8:[],before:null,after:null,sourceUnit:null};reviewRows=[row];renderReview();if(document.querySelectorAll('.review-card').length!==1)throw Error(category);n++;}return n;}''')
- assert count==23
+ assert count==24
  assert not errors, errors
- print('CHROMIUM_RENDER=PASS; CATEGORIES=22; FALLBACK=PASS; SIAPE_HIGHLIGHT=PASS; DEDUP=PASS; DECISION_MEMORY=PASS; JS_ERRORS=0')
+ print('CHROMIUM_RENDER=PASS; CATEGORIES=23; FALLBACK=PASS; SIAPE_HIGHLIGHT=PASS; DEDUP=PASS; DECISION_MEMORY=PASS; JS_ERRORS=0')
  b.close()
