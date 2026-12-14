@@ -71,6 +71,14 @@ small { color: #69798c; }
   overflow-wrap:anywhere;
 }
 .compare-box p { margin:5px 0; font-size:14px; }
+.review-explanation {background:#f4f7fa;border-left:3px solid #497db2;padding:12px;margin:12px 0;border-radius:5px;}
+.review-explanation h4,.review-explanation p {margin:0 0 8px;}
+.review-table-scroll {overflow-x:auto;margin:8px 0;}
+.review-comparison {min-width:480px;margin:0;font-size:14px;}
+.review-comparison th,.review-comparison td {text-align:left;vertical-align:top;overflow-wrap:anywhere;}
+.review-difference {background:#fff5d9;color:#785614;font-weight:650;}
+.review-card details {margin:12px 0;}
+.review-card summary {cursor:pointer;color:#174d83;font-weight:600;margin-bottom:10px;}
 .category-link {
   background:none;
   color:#174d83;
@@ -240,7 +248,11 @@ const labels = {
   NAME_ONLY_REVIEW: "Revisao nominal",
   D8_SERVER_ABSENT_SIGA: "Servidores D8 ausentes no SIGA",
   SIAPE_CONFLICT: "Conflitos de SIAPE",
-  CADASTRO_UNMATCHED_REVIEW: "Cadastro sem correspondencia"
+  CADASTRO_UNMATCHED_REVIEW: "Cadastro sem correspondencia",
+  MULTIPLE_D8_ROWS: "Múltiplos registros D8",
+  AMBIGUOUS_CPF: "CPF ambíguo",
+  AMBIGUOUS_SIAPE: "SIAPE ambíguo",
+  INVALID_DOCUMENT_CPF: "CPF documental inválido"
 };
 
 let result = null;
@@ -413,6 +425,166 @@ $("run").addEventListener("click",async () => {
   }
 });
 </script>
+<script id="r4-guidance-model">
+const reviewGuidance = Object.freeze({
+  "NEW_CANDIDATE": [
+    "Possível novo cadastro",
+    "Nenhum cadastro foi encontrado pelos critérios de CPF válido, SIAPE ou nome normalizado.",
+    "Confirme a identidade e pesquise documentos complementares antes de considerar um novo cadastro.",
+    "nome cpf siape"
+  ],
+  "UNMAPPED_UNIT": [
+    "Lotação sem regra de mapeamento",
+    "A unidade de um vínculo ativo não possui mapeamento reconhecido para a lotação institucional.",
+    "Verifique a unidade de origem e a regra de aparelhamento aplicável; não atribua uma lotação por aproximação.",
+    "lotacao"
+  ],
+  "CPF_COMPLETION_CANDIDATE": [
+    "Possível complementação de CPF",
+    "O SIAPE identificou um único cadastro sem CPF preenchido e o nome normalizado é compatível.",
+    "Confirme o CPF completo em fonte autorizada; os finais mascarados não comprovam identidade.",
+    "cpf siape nome"
+  ],
+  "FUNCTIONAL_STATUS_REVIEW": [
+    "Revisão da situação funcional",
+    "A situação institucional difere da situação derivada de um único vínculo ativo do SIGA.",
+    "Confira a situação funcional e o valor sugerido pela regra institucional.",
+    "situacao vinculoAtivo"
+  ],
+  "ARCHIVED_IN_D8": [
+    "Cadastro arquivado presente no D8",
+    "Um cadastro arquivado possui correspondência documental no D8.",
+    "Confira a razão do arquivamento e a natureza do lançamento; a presença no D8 não determina reativação.",
+    "arquivado tipo siape"
+  ],
+  "MEMBER_ABSENT_D8": [
+    "Filiado ausente nos D8 recebidos",
+    "Um cadastro de filiado com identidade localizada não tem registro nos D8 de servidores e pensionistas recebidos.",
+    "Confira a competência, os dois relatórios e a situação da filiação; ausência não implica desfiliação.",
+    "situacaoSindical arquivado"
+  ],
+  "IDENTITY_CONFLICT": [
+    "Conflito de identidade",
+    "Os critérios de identificação apontaram para cadastros incompatíveis ou pessoas documentais distintas disputam o mesmo cadastro.",
+    "Confira os documentos originais, o CPF completo e as matrículas de cada candidato; não escolha automaticamente.",
+    "nome cpf siape"
+  ],
+  "SIAPE_COMPLETION_CANDIDATE": [
+    "Possível complementação de SIAPE",
+    "O cadastro não possui SIAPE válido e existe um único vínculo ativo no SIGA, sem instituidor de pensão.",
+    "Confirme se a matrícula apresentada pertence à pessoa e se é adequada ao cadastro.",
+    "siape vinculoAtivo"
+  ],
+  "MULTIPLE_FUNCTIONAL_LINKS": [
+    "Múltiplos vínculos funcionais",
+    "Mais de uma linha do SIGA foi associada à identidade documental.",
+    "Confira cada vínculo, sua situação e matrícula; não trate a multiplicidade como erro automático.",
+    "siape situacao vinculoAtivo lotacao"
+  ],
+  "UNIT_REVIEW": [
+    "Revisão de lotação",
+    "A lotação institucional difere do mapeamento da unidade de um único vínculo ativo do SIGA.",
+    "Compare unidade de origem, lotação atual e valor sugerido; verifique eventual cessão.",
+    "lotacao situacao"
+  ],
+  "SIAPE_NAME_REVIEW": [
+    "Revisão de SIAPE e nome",
+    "Uma única matrícula aponta para um cadastro sem CPF preenchido, mas o nome normalizado não coincide.",
+    "Verifique a identidade em documentos originais antes de completar CPF ou corrigir nome.",
+    "siape nome cpf"
+  ],
+  "D8_MEMBERSHIP_REVIEW": [
+    "Revisão de filiação",
+    "A identidade foi localizada no D8, mas a situação sindical interna não é FILIADO_SINPRF_ES.",
+    "Confira a filiação e a natureza do lançamento; o D8 não comprova sozinho uma filiação vigente.",
+    "situacaoSindical tipo"
+  ],
+  "PENSION_ORIGINATOR_REVIEW": [
+    "Instituidor de pensão",
+    "Há vínculo SIGA com situação de instituidor de pensão.",
+    "Distinga instituidor e beneficiário e confira a documentação de pensão; não altere automaticamente a situação.",
+    "situacao tipo siape"
+  ],
+  "NO_ACTIVE_FUNCTIONAL_LINK": [
+    "Sem vínculo ativo no SIGA",
+    "Há linhas SIGA para a identidade, mas nenhuma foi identificada como vínculo ativo.",
+    "Confira as situações dos vínculos e documentos funcionais antes de recomendar mudança.",
+    "vinculoAtivo situacao"
+  ],
+  "NAME_ONLY_REVIEW": [
+    "Correspondência apenas nominal",
+    "Não houve correspondência por CPF ou SIAPE, mas há cadastro com nome normalizado compatível.",
+    "Investigue homônimos e confirme a identidade por documento; nome sozinho não comprova correspondência.",
+    "nome cpf siape"
+  ],
+  "D8_SERVER_ABSENT_SIGA": [
+    "Servidor D8 ausente no SIGA",
+    "Há registro D8 de servidor, mas nenhuma linha SIGA associada à identidade; ambas as fontes foram recebidas.",
+    "Confira a abrangência do SIGA, a competência e os dados funcionais do servidor.",
+    "tipo siape nome"
+  ],
+  "SIAPE_CONFLICT": [
+    "Divergência de matrícula SIAPE",
+    "O motor encontrou um único cadastro pelo CPF válido, mas a matrícula interna válida não aparece entre as matrículas documentais válidas dessa identidade.",
+    "Confira todas as matrículas nas fontes originais e a possibilidade de vínculos legítimos distintos. Confirme qual matrícula deve constar no cadastro.",
+    "siape nome cpf"
+  ],
+  "CADASTRO_UNMATCHED_REVIEW": [
+    "Cadastro sem correspondência documental",
+    "Com as três fontes recebidas, o cadastro não foi associado nem reservado como candidato pelo motor.",
+    "Confira a abrangência das fontes e a identidade do cadastro. Ausência documental não autoriza exclusão.",
+    "nome cpf siape situacaoSindical"
+  ],
+  "MULTIPLE_D8_ROWS": [
+    "Múltiplos registros no D8",
+    "Mais de uma linha D8 foi associada à identidade documental.",
+    "Confira as matrículas, tipos e páginas de origem; não presuma duplicidade indevida.",
+    "siape tipo page"
+  ],
+  "AMBIGUOUS_CPF": [
+    "CPF associado a mais de um cadastro",
+    "O CPF válido da fonte corresponde a mais de um cadastro interno.",
+    "Confira os candidatos e documentos originais para distinguir duplicidade de registros ou erro cadastral.",
+    "cpf nome siape"
+  ],
+  "AMBIGUOUS_SIAPE": [
+    "Matrículas associadas a vários cadastros",
+    "Sem correspondência por CPF, as matrículas documentais apontam para mais de um cadastro.",
+    "Confira cada candidato e a identidade documental; não selecione pelo nome isoladamente.",
+    "siape nome cpf"
+  ],
+  "INVALID_DOCUMENT_CPF": [
+    "CPF documental inválido",
+    "O CPF da linha documental não passou pela validação do motor.",
+    "Consulte o documento original; esta resposta não contém a linha individual, portanto não é possível indicar qual CPF deve ser corrigido.",
+    "cpf"
+  ]
+});
+const reviewFields = {nome:"Nome",cpf:"CPF (mascarado)",siape:"SIAPE",lotacao:"Lotação",situacao:"Situação",situacaoSindical:"Filiação",arquivado:"Arquivado",vinculoAtivo:"Vínculo ativo",tipo:"Tipo",page:"Página"};
+function guidanceFor(row) {
+  const entry = Object.hasOwn(reviewGuidance,row.category) ? reviewGuidance[row.category] : ["Ocorrência para revisão","Não há explicação específica para esta categoria na interface.","Consulte a regra e a documentação antes de decidir.",""];
+  return {title:entry[0],reason:entry[1],instruction:entry[2],fields:entry[3].split(" ").filter(Boolean)};
+}
+function reviewCandidates(row) {
+  const seen = new Set(row.cadastro?.id == null ? [] : [String(row.cadastro.id)]);
+  return row.candidates.filter(r => { if(r.id == null) return true; const key=String(r.id); if(seen.has(key))return false; seen.add(key); return true; });
+}
+function reviewValue(value) {
+  if(value == null || value === "")return "Não informado";
+  if(typeof value === "boolean")return value ? "Sim" : "Não";
+  return String(value);
+}
+function siapeKey(value) {
+  const digits=String(value ?? "").replace(/\D/g,"");
+  return digits && digits.length <= 7 ? digits.padStart(7,"0") : null;
+}
+function siapeDiverges(row) {
+  if(row.category !== "SIAPE_CONFLICT")return false;
+  const current=siapeKey(row.cadastro?.siape);
+  const documented=[...row.siga,...row.d8].map(r=>siapeKey(r.siape)).filter(Boolean);
+  return Boolean(current && documented.length && !documented.includes(current));
+}
+</script>
 <script>
 let reviewRows = [];
 let reviewRequest = 0;
@@ -447,6 +619,7 @@ function sourceCard(title,records,missing=false) {
     appendField(box,"SIAPE",record.siape);
     appendField(box,"Lotacao",record.lotacao);
     appendField(box,"Situacao",record.situacao);
+    if(record.arquivado != null) appendField(box,"Arquivado",reviewValue(record.arquivado));
     appendField(box,"Filiacao",record.situacaoSindical);
     appendField(box,"Vinculo ativo",record.vinculoAtivo);
     appendField(box,"Tipo",record.tipo);
@@ -454,6 +627,70 @@ function sourceCard(title,records,missing=false) {
   }
 
   return box;
+}
+
+function reviewText(parent, tag, value, className) {
+  const el=document.createElement(tag);
+  if(className)el.className=className;
+  el.textContent=value;
+  parent.append(el);
+  return el;
+}
+function renderGuidance(card,row) {
+  const g=guidanceFor(row);
+  const intro=document.createElement("section");
+  intro.className="review-explanation";
+  reviewText(intro,"h4",g.title);
+  reviewText(intro,"strong","Por que foi sinalizado?");
+  reviewText(intro,"p",g.reason);
+  if(row.category === "SIAPE_CONFLICT" && siapeDiverges(row)) {
+    const matriculas=[...new Set([...row.siga,...row.d8].map(r=>siapeKey(r.siape)).filter(Boolean))];
+    reviewText(intro,"p","SIAPE interno: "+reviewValue(row.cadastro.siape)+" · SIAPE nas fontes: "+matriculas.join(", "),"review-difference");
+  }
+  card.append(intro);
+  const sources=[{title:"Cadastro interno",records:row.cadastro?[row.cadastro]:[],missing:false},
+    {title:"SIGA",records:row.siga,missing:result.sources.siga===null},
+    {title:"D8 recebido",records:row.d8,missing:result.sources.d8Servidor===null && result.sources.d8Pensionista===null}];
+  const columns=sources.flatMap(source=>source.records.length ? source.records.map((record,i)=>({title:source.title+(source.records.length>1?" "+(i+1):""),record})) : [{title:source.title,record:null,missing:source.missing}]);
+  if(g.fields.length) {
+    reviewText(card,"h4","Informações a conferir");
+    const scroll=document.createElement("div"); scroll.className="review-table-scroll";
+    const table=document.createElement("table"); table.className="review-comparison";
+    const head=table.createTHead().insertRow();
+    for(const label of ["Campo",...columns.map(c=>c.title)]) {const th=reviewText(head,"th",label);th.scope="col";}
+    const body=table.createTBody();
+    for(const field of g.fields) {
+      const tr=body.insertRow(); const th=reviewText(tr,"th",reviewFields[field]); th.scope="row";
+      for(const column of columns) {
+        const td=reviewText(tr,"td",column.record?reviewValue(column.record[field]):column.missing?"Fonte não fornecida":"Registro não localizado");
+        if(field==="siape" && siapeDiverges(row) && siapeKey(column.record?.siape))td.className="review-difference";
+        if(column.record === row.cadastro && column.record && ((row.category==="UNIT_REVIEW" && field==="lotacao") || (row.category==="FUNCTIONAL_STATUS_REVIEW" && field==="situacao") || (row.category==="D8_MEMBERSHIP_REVIEW" && field==="situacaoSindical") || (row.category==="ARCHIVED_IN_D8" && field==="arquivado")))td.className="review-difference";
+      }
+    }
+    scroll.append(table); card.append(scroll);
+    if(g.fields.includes("cpf"))reviewText(card,"small","CPF mascarado: finais iguais não comprovam igualdade de CPF.");
+  }
+  if(row.before!=null || row.after!=null || row.sourceUnit!=null) {
+    const proposal=document.createElement("div"); proposal.className="review-explanation";
+    reviewText(proposal,"strong","Valores da regra (somente sugestão)");
+    if(row.before!=null)reviewText(proposal,"p","Valor atual: "+reviewValue(row.before),"review-difference");
+    if(row.after!=null)reviewText(proposal,"p","Valor proposto: "+reviewValue(row.after),"review-difference");
+    if(row.sourceUnit!=null)appendField(proposal,"Unidade de origem",row.sourceUnit);
+    if(row.sourceUnit==="RECDEX-ES")appendField(proposal,"Regra","Cedido - fora da base de aparelhamento");
+    card.append(proposal);
+  }
+  const candidates=reviewCandidates(row);
+  const details=document.createElement("details");
+  reviewText(details,"summary","Evidências completas e demais candidatos ("+candidates.length+")");
+  const grid=document.createElement("div");grid.className="compare";
+  for(const source of sources)grid.append(sourceCard(source.title,source.records,source.missing));
+  if(candidates.length)grid.append(sourceCard("Outros cadastros candidatos",candidates));
+  details.append(grid);card.append(details);
+  const instruction=document.createElement("section");instruction.className="review-explanation";
+  reviewText(instruction,"strong","O que devo verificar antes de decidir?");
+  reviewText(instruction,"p",g.instruction);
+  reviewText(instruction,"small","Aceitar registra apenas uma decisão simulada. Não altera o cadastro.");
+  card.append(instruction);
 }
 
 function renderReview() {
@@ -486,40 +723,7 @@ function renderReview() {
 
     card.append(heading);
 
-    appendField(card,"Classificacao",r.identityStatus);
-
-    const grid = document.createElement("div");
-    grid.className = "compare";
-
-    grid.append(
-      sourceCard("Cadastro interno",
-        r.cadastro ? [r.cadastro] : []),
-      sourceCard(result.sources.siga === null ? "SIGA (nao fornecido)" : "SIGA",r.siga, result.sources.siga === null),
-      sourceCard(result.sources.d8Servidor === null && result.sources.d8Pensionista === null ? "D8 (nao fornecido)" : "D8 - fontes recebidas",r.d8, result.sources.d8Servidor === null && result.sources.d8Pensionista === null)
-    );
-
-    card.append(grid);
-
-    if (r.candidates.length) {
-      card.append(sourceCard(
-        "Cadastros candidatos",r.candidates
-      ));
-    }
-
-    const proposal = document.createElement("div");
-    proposal.className = "proposal";
-
-    appendField(proposal,"Valor atual",r.before);
-    appendField(proposal,"Valor proposto",r.after);
-    appendField(proposal,"Origem",r.sourceUnit);
-    appendField(proposal,"Estado","Pendente de revisao");
-
-    if (r.sourceUnit === "RECDEX-ES") {
-      appendField(proposal,"Regra",
-        "Cedido - fora da base de aparelhamento");
-    }
-
-    card.append(proposal);
+    renderGuidance(card,r);
     card.append(r3Controls(r));
     host.append(card);
   }
