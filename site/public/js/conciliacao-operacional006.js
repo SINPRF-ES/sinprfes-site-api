@@ -1,0 +1,18 @@
+'use strict';
+(function(){
+ const host=document.createElement('section');host.style.cssText='margin:24px auto;padding:20px;max-width:1200px;border:1px solid #bbb;border-radius:8px;background:white;color:#17213c';
+ const el=(tag,txt,parent=host)=>{const n=document.createElement(tag);n.textContent=txt;parent.append(n);return n;};
+ el('h2','Saneamento cadastral — rotina mensal');
+ el('p','Informe a competência do SIGA, ou a competência do D8. O envio registra pendências, não altera cadastros.');
+ const month=document.createElement('input');month.type='month';month.setAttribute('aria-label','Competência');host.append(month);
+ const date=document.createElement('input');date.type='date';date.setAttribute('aria-label','Data de referência documental (opcional)');host.append(date);el('p','Data de referência do relatório SIGA (não a data de envio). Sem dia preciso, será considerado todo o mês.');
+ const files=document.createElement('input');files.type='file';files.accept='.pdf,application/pdf';files.multiple=true;files.setAttribute('aria-label','Relatórios PDF');host.append(files);
+ const send=el('button','Carregar documentos e registrar pendências');send.type='button';const refresh=el('button','Atualizar pendências');refresh.type='button';
+ const status=el('p','');status.setAttribute('role','status');const rows=el('div','');
+ const root='/api/filiados/conciliacao/operacional';
+ async function api(path,options){const response=await window.parent.Api.apiFetch(root+path,options);const payload=typeof response?.json==='function'?await response.json():response;if(!payload?.success)throw Error(payload?.code||'Falha na operação');return payload.data;}
+ async function load(){const data=await api('/pendencias');rows.replaceChildren();for(const r of data){const box=el('article','',rows);box.style.cssText='border-top:1px solid #ddd;padding:12px 0';el('h3',r.nome+' — '+r.campo,box);const compare=el('div','',box);compare.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:12px';el('p','Cadastro: '+(r.anterior??'Não informado'),compare);el('p','Relatório: '+r.novo,compare);el('p',`SIGA · ${r.competencia} · página ${r.evidencia.pagina} · registro ${r.evidencia.registro} · SHA-256 ${r.documento}`,box);el('p',r.estado==='CLOSED'?`Encerrada por ${r.autor_id} em ${r.aplicado_em}`:r.conflito?'Revisão necessária: '+(r.motivo_revisao||'Conflito'):'Pendente',box);if(r.estado==='OPEN'&&!r.conflito){const b=el('button','Confirmar e aplicar correção',box);b.type='button';b.onclick=async()=>{if(!confirm(`Confirma ${r.campo}: ${r.anterior} → ${r.novo}?`))return;b.disabled=true;try{await api('/pendencias/'+encodeURIComponent(r.id)+'/aplicar',{method:'POST'});status.textContent='Correção registrada.';await load();}catch(e){status.textContent=e.message;b.disabled=false;}};}}}
+ send.onclick=async()=>{if(!month.value||files.files.length<1||files.files.length>3){status.textContent='Informe a competência e selecione de um a três PDFs.';return;}send.disabled=true;try{const body=new FormData();for(const f of files.files)body.append('documents',f);const d=await api('/importar/'+month.value+(date.value?'?referencia='+encodeURIComponent(date.value):''),{method:'POST',body});status.textContent=`${d.created} novas pendências registradas. Consulte também a simulação para as demais divergências.`;await load();}catch(e){status.textContent=e.message;}finally{send.disabled=false;}};
+ refresh.onclick=()=>load().catch(e=>status.textContent=e.message);
+ document.body.append(host);load().catch(()=>{status.textContent='Rotina operacional indisponível ou não habilitada.';send.disabled=true;});
+})();

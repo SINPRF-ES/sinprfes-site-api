@@ -56,6 +56,7 @@ function createConciliacaoRouter({
     createSimulationHandler(db, processor)
   );
 
+  require("./operational006.router").mount(router, { db, authenticate, authorize, upload, processor: processor || require("./document.upload").processUploads });
   return router;
 }
 

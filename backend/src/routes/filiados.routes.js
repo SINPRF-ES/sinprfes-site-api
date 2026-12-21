@@ -66,13 +66,22 @@ router.post("/",
 // =============================================================================
 // ROTAS ESPECÍFICAS POR ID
 // =============================================================================
+const { authenticate: authenticateConciliacao } = require("../services/conciliacao/operational006.auth");
 // Pilot access is additional to the existing institutional permission.
-const requireConciliacaoPermission = requirePermission("EDIT_FILIADO");
-const { requirePilotAccess } = require("../services/conciliacao/pilot.access");
+const memberEdit = requirePermission("EDIT_FILIADO");
+const roles = require("../config/roles.config");
+function requireConciliacaoPermission(req, res, next) {
+  // authenticateConciliacao already verified the active institutional identity.
+  if (process.env.CONCILIACAO_OPERATIONAL_ENABLED === "true" &&
+      req.user?.perfil_acesso === "FUNCIONARIO" &&
+      roles.FUNCIONARIO?.includes("EDIT_FILIADO")) return next();
+  return memberEdit(req, res, next);
+}
+const { authorize: requirePilotAccess } = require("../services/conciliacao/operational006.access");
 
 router.get(
   "/conciliacao/acesso",
-  authMiddleware,
+  authenticateConciliacao,
   requireConciliacaoPermission,
   requirePilotAccess,
   (req, res) => res.json({ success: true, data: { available: true } })
@@ -83,7 +92,7 @@ router.use(
   require("../services/conciliacao/institutional.router")
     .createConciliacaoRouter({
       db: require("../config/db"),
-      authenticate: authMiddleware,
+      authenticate: authenticateConciliacao,
       authorize: [requireConciliacaoPermission, requirePilotAccess]
     })
 );
