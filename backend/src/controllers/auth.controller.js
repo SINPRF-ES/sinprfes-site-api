@@ -17,6 +17,8 @@ const {
 const authService = require("../services/auth.service");
 const rolesConfig = require("../config/roles.config");
 
+const staffSession = require('../services/conciliacao/session006');
+
 function gerarToken(filiado) {
   const perfil = filiado.perfil_acesso || "FILIADO";
 
@@ -61,8 +63,9 @@ exports.login = async (req, res) => {
           .json({ error: Textos.AUTH.CADASTRO_INATIVO, requestId });
     }
 
-    // Verificação de Situação Sindical (Apenas FILIADO_SINPRF_ES pode logar)
-    if (filiado.situacao_sindical !== "FILIADO_SINPRF_ES") {
+    const nonMember = filiado.situacao_sindical !== "FILIADO_SINPRF_ES";
+    const staffOnly = nonMember && req.body?.conciliacaoWeb === true && staffSession.eligible(filiado);
+    if (nonMember && !staffOnly) {
       log.warn("AuthLoginBloqueado", { cpf: cpfNormalizado, status: filiado.situacao_sindical, requestId });
       return res
         .status(403)
@@ -106,6 +109,10 @@ exports.login = async (req, res) => {
 
     await registrarUltimoAcesso(filiado.id);
 
+    if (staffOnly) {
+      res.set('Cache-Control', 'no-store');
+      return res.json({ conciliacaoToken: staffSession.issue(filiado), requestId });
+    }
     const token = gerarToken(filiado);
 
     // Geração do Refresh Token para Sessão Persistente

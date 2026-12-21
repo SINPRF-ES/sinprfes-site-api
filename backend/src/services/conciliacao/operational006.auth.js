@@ -1,5 +1,6 @@
 'use strict';
 // Exclusively mounted on the cadastral reconciliation routes.
+const session=require('./session006');
 const {allows}=require('./operational006.access');
 function makeAuthenticate(db,verify,env=process.env){return async(req,res,next)=>{
  res.set('Cache-Control','no-store');
@@ -12,9 +13,10 @@ function makeAuthenticate(db,verify,env=process.env){return async(req,res,next)=
   if(!u)return deny(401,'TOKEN_INVALIDO');
   if(u.bloqueado||u.arquivado_em)return deny(403,'CONCILIACAO_ACCESS_DENIED');
   const user={id:u.id,cpf:u.cpf,nome:u.nome,perfil_acesso:String(u.perfil_acesso||'FILIADO').toUpperCase(),situacao_sindical:u.situacao_sindical};
+  if(payload.aud===session.audience && !session.eligible(user,env))return deny(403,'CONCILIACAO_ACCESS_DENIED');
   if(!allows(user,env))return deny(403,'CONCILIACAO_ACCESS_DENIED');
   if(u.situacao_sindical!=='FILIADO_SINPRF_ES'&&!(env.CONCILIACAO_OPERATIONAL_ENABLED==='true'&&user.perfil_acesso==='FUNCIONARIO'))return deny(403,'CONCILIACAO_ACCESS_DENIED');
   req.user=user;return next();
  }catch{return deny(401,'TOKEN_INVALIDO');}
 };}
-module.exports={makeAuthenticate,authenticate:(req,res,next)=>makeAuthenticate(require('../../config/db'),require('jsonwebtoken').verify)(req,res,next)};
+module.exports={makeAuthenticate,authenticate:(req,res,next)=>makeAuthenticate(require('../../config/db'),session.verify)(req,res,next)};

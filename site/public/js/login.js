@@ -141,7 +141,7 @@ document.addEventListener("DOMContentLoaded", () => {
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({ ...payload, conciliacaoWeb: true }),
         });
 
         const data = await resp.json().catch(() => ({}));
@@ -167,6 +167,13 @@ document.addEventListener("DOMContentLoaded", () => {
             loginMsg,
             (data && data.error) || "Erro ao realizar login. Verifique seus dados e tente novamente."
           );
+          return;
+        }
+
+        sessionStorage.removeItem('conciliacao006');
+        if (data.conciliacaoToken) {
+          sessionStorage.setItem('conciliacao006', data.conciliacaoToken);
+          window.location.replace('/conciliacao-equipe.html');
           return;
         }
 

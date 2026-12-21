@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Conciliação cadastral | SINPRF-ES</title>
+  <script src="/config.js"></script>
+  <script src="/js/utils.js" defer></script>
+  <script src="/js/conciliacao-equipe.js" defer></script>
+  <style>
+    body{margin:0;background:#f4f6fa;font:1rem system-ui;color:#162746}
+    nav{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 3%;background:#162746;color:white}
+    strong{margin-right:auto}button{font:inherit;border:1px solid #a8bfdc;border-radius:6px;padding:9px 15px;background:white;color:#162746;cursor:pointer}
+    iframe{border:0;width:100%;height:calc(100dvh - 84px)}p{margin:20px 3%}
+  </style>
+</head>
+<body>
+<nav aria-label="Menu institucional"><strong>SINPRF-ES · Equipe</strong>
+<button id="abrir" hidden>Conciliação cadastral</button><button id="sair">Sair</button></nav>
+<p id="estado" role="status">Verificando acesso…</p>
+<iframe hidden title="Mesa de conciliação cadastral"></iframe>
+</body></html>
