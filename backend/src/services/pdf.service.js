@@ -249,7 +249,7 @@ function gerarCodigoVerificacao(dados, tipo) {
 
 // Aplica cabeçalho/rodapé, marca d'água e QR code
 async function aplicarLayoutInstitucional(pdfBuffer, options = {}) {
-  const { codigoVerificacao, tipoDocumento } = options;
+  const { codigoVerificacao, tipoDocumento, urlValidacao } = options;
 
   const docPdf = await PDFLibDocument.load(pdfBuffer);
   const pages = docPdf.getPages();
@@ -257,8 +257,10 @@ async function aplicarLayoutInstitucional(pdfBuffer, options = {}) {
 
   const logoBuffer = await carregarLogoBuffer();
   const urlBase = QR_BASE_URL.replace(/\/$/, "");
-  const verUrl = `${urlBase}/${codigoVerificacao}`;
+  const verUrl = urlValidacao || `${urlBase}/${codigoVerificacao}`;
   const qrBuffer = await gerarQrBuffer(verUrl);
+
+  if (urlValidacao && (!logoBuffer || !qrBuffer)) throw new Error("Identidade visual ou QR indisponível");
 
   let logoImage = null;
   let qrImage = null;
@@ -372,7 +374,7 @@ async function aplicarLayoutInstitucional(pdfBuffer, options = {}) {
 
     // QR code e código de verificação apenas na primeira página
     if (idx === 0 && qrImage) {
-      const qrSize = 70;
+      const qrSize = urlValidacao ? 90 : 70;
       const qrX = width - margin - qrSize;
       const qrY = headerTopY - qrSize;
 
@@ -382,6 +384,8 @@ async function aplicarLayoutInstitucional(pdfBuffer, options = {}) {
         width: qrSize,
         height: qrSize,
       });
+
+      if (urlValidacao) return; // O comprovante imprime código e instruções no corpo.
 
       const label = tipoDocumento || "Documento";
       const textX = qrX - 160;
@@ -1174,7 +1178,47 @@ async function gerarPdfRelatorioGlobal(dados) {
   });
 }
 
+// Comprovante autônomo: mantém o layout institucional e não altera os PDFs existentes.
+async function gerarPdfComprovanteFiliacao(dados) {
+  const dataBR = data => new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short"
+  }).format(data);
+  const pdfBuffer = await new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: "A4", margins: { top: 155, left: 52, right: 52, bottom: 86 } });
+    const chunks = [];
+    doc.on("data", chunk => chunks.push(chunk));
+    doc.on("error", reject);
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.font("Helvetica-Bold").fontSize(20).fillColor("#003366")
+      .text("COMPROVANTE DE FILIAÇÃO", { align: "center" });
+    doc.moveDown(1.5).font("Helvetica").fontSize(12).fillColor("#222222");
+    doc.text("O Sindicato dos Policiais Rodoviários Federais no Estado do Espírito Santo (SINPRF-ES) declara, para fins de comprovação de filiação e utilização dos convênios institucionais, que:");
+    doc.moveDown(1.2).font("Helvetica-Bold").fontSize(16).text(dados.nome);
+    doc.font("Helvetica").fontSize(12).text("CPF: " + dados.cpfMascarado);
+    doc.moveDown().text("Integra o quadro de filiados do SINPRF-ES na data de emissão deste documento.");
+    doc.moveDown(1.2).font("Helvetica-Bold").text("Emissão: " + dataBR(dados.emitidoEm));
+    doc.text("Validade: " + dataBR(dados.expiraEm) + " (90 dias)");
+    doc.moveDown().font("Helvetica").fontSize(11)
+      .text("A validade está condicionada à manutenção da filiação e deve ser conferida no portal oficial do sindicato.");
+    doc.moveDown(1.3).font("Helvetica-Bold").fontSize(12).text(process.env.COMPROVANTE_PRESIDENTE || "Marcelo Fávero Brandão", { align: "center" });
+    doc.font("Helvetica").text("Presidente do SINPRF-ES", { align: "center" });
+    doc.fontSize(10).text("Documento emitido eletronicamente pelo sistema institucional.", { align: "center" });
+    doc.moveDown(1.4).font("Helvetica-Bold").fontSize(12).fillColor("#003366").text("Autenticidade");
+    doc.font("Helvetica").fontSize(10).fillColor("#222222")
+      .text("Leia o QR Code acima ou acesse sinprfes.org.br/validar-comprovante.html.")
+      .text("Informe o nome e os quatro dígitos visíveis do CPF tal como constam neste documento.")
+      .moveDown(0.4).font("Helvetica-Bold").text("Código: " + dados.codigo);
+    doc.end();
+  });
+  const check = await PDFLibDocument.load(pdfBuffer);
+  if (check.getPageCount() !== 1) throw new Error("Comprovante excede uma página");
+  return aplicarLayoutInstitucional(pdfBuffer, {
+    codigoVerificacao: dados.codigo, tipoDocumento: "Comprovante de Filiação", urlValidacao: dados.urlValidacao
+  });
+}
+
 module.exports = {
+  gerarPdfComprovanteFiliacao,
   gerarPdfFichaFiliacao,
   gerarPdfRessarcimento,
   gerarPdfRelatorioAssembleia,

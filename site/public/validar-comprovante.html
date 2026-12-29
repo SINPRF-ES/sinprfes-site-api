@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>Validar comprovante de filiação — SINPRF-ES</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f0f3f7;color:#172638;font:16px/1.6 system-ui,sans-serif}
+    main{max-width:560px;margin:32px auto;padding:28px;background:#fff;border:1px solid #dce4ed;border-radius:12px}
+    header{display:flex;align-items:center;gap:14px;border-bottom:2px solid #003366;padding-bottom:16px}
+    img{width:62px;height:auto}h1{font-size:24px;line-height:1.2;color:#003366;margin:20px 0 12px}
+    label{display:block;font-weight:600;margin:14px 0 4px}input{width:100%;padding:12px;border:1px solid #8d9bab;border-radius:6px;font:inherit}
+    button{margin-top:20px;width:100%;padding:13px;background:#003366;color:white;border:0;border-radius:7px;font:inherit;font-weight:650}
+    button:disabled{opacity:.6} #resultado:not(:empty){padding:12px;background:#eef3f8;border-radius:6px}
+    a{color:#003366} @media(max-width:600px){main{margin:12px}}
+  </style>
+  <script src="/js/validar-comprovante.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><img src="/img/placeholder-sinprf.png" alt="SINPRF-ES"><strong>SINPRF-ES<br>Sindicato dos Policiais Rodoviários Federais</strong></header>
+    <h1>Validar comprovante de filiação</h1>
+    <p>Informe os dados exatamente como constam no comprovante. Nenhum dado cadastral será exibido nesta consulta.</p>
+    <form id="validacao" method="post" action="/api/comprovantes-filiacao/validar" autocomplete="off">
+      <noscript>Ative o JavaScript para validar o comprovante com segurança.</noscript>
+      <label for="codigo">Código de autenticidade</label><input id="codigo" name="codigo" required maxlength="32" pattern="[A-Fa-f0-9]{32}" spellcheck="false" autocapitalize="characters">
+      <label for="nome">Nome impresso no comprovante</label><input id="nome" name="nome" required maxlength="250">
+      <label for="finalCpf">Quatro dígitos visíveis do CPF</label><input id="finalCpf" name="finalCpf" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required>
+      <button type="submit" id="validar">Validar comprovante</button>
+    </form>
+    <p id="resultado" role="status" aria-live="polite"></p>
+    <a href="/">Voltar ao site oficial</a>
+  </main>
+</body>
+</html>

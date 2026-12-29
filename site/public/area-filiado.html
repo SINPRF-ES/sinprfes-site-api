@@ -35,6 +35,7 @@
   <script src="/js/area-filiado/meus-dados.js" defer></script>
   <script src="/js/area-filiado/filiados-admin.js?v=202612290001" defer></script>
   <script src="/js/area-filiado/ressarcimento.js" defer></script>
+  <script src="/js/area-filiado/comprovante.js" defer></script>
   <script src="/shared/repasse.constants.js" defer></script>
   <script src="/js/area-filiado/jogos.js" defer></script>
   <script src="/js/area-filiado/publicacoes.js" defer></script>
@@ -87,6 +88,15 @@
                     <!-- Cards injetados via JS -->
                 </div>
             </div>
+        </section>
+
+        <section id="sec-comprovante" class="af-section" style="display:none;" role="tabpanel" aria-labelledby="nav-comprovante">
+          <div class="ui-card">
+            <h2>Comprovante de filiação</h2>
+            <p>Gere seu comprovante de filiação ao SINPRF-ES para apresentar em convênios institucionais. O PDF tem validade de 90 dias e pode ser emitido novamente enquanto sua filiação estiver vigente.</p>
+            <button id="btn-gerar-comprovante" class="pulse-highlight" type="button">Gerar comprovante de filiação (PDF)</button>
+            <p id="comprovante-status" role="status" aria-live="polite"></p>
+          </div>
         </section>
 
         <section id="sec-meus-dados" class="af-section" role="tabpanel" aria-labelledby="nav-meus-dados">

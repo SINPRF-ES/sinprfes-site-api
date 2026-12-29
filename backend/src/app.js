@@ -197,6 +197,7 @@ app.use("/api", filieseRoutes);
 
 // Gestão de Filiados
 app.use("/api/filiados", filiadosRoutes);
+app.use("/api/comprovantes-filiacao", require("./routes/comprovantes-filiacao.routes"));
 
 // Senha
 app.use("/api/senha", senhaRoutes);

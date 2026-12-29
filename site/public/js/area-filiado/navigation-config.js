@@ -13,6 +13,7 @@
 
   const NAVIGATION_ITEMS = [
     { id: 'nav-home', target: 'sec-home', label: 'Página Inicial', icon: '🏠', order: 10, section: 'principal' },
+    { id: 'nav-comprovante', target: 'sec-comprovante', label: 'Gerar comprovante de filiação', icon: '📄', order: 15, section: 'principal' },
     { id: 'nav-meus-dados', target: 'sec-meus-dados', label: 'Meus Dados', icon: '👤', order: 20, section: 'principal' },
     { id: 'nav-filiados', target: 'sec-filiados', label: 'Filiados', icon: '👥', order: 30, section: 'principal', visible: ({ isComunicador }) => !isComunicador },
     { id: 'nav-informes', target: 'sec-informes', label: informesModule.label, icon: informesModule.emoji, order: 40, section: 'principal' },
@@ -68,7 +69,7 @@
         const meta = SECTION_META[section] || { label: section, icon: '•' };
         const itemsHtml = grouped[section].map((item) => {
         const isActive = item.id === 'nav-home';
-        const isHighlight = item.id === 'nav-novo-filiado';
+        const isHighlight = item.id === 'nav-novo-filiado' || item.id === 'nav-comprovante';
         const controls = item.controls || item.target || 'sec-home';
         const targetAttr = item.target ? ` data-target="${item.target}"` : '';
         const classes = ['af-nav-item'];
