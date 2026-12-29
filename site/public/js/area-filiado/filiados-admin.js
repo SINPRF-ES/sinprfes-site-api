@@ -4,7 +4,7 @@
  */
 
 (function (global) {
-    const VERSION = "202612110900";
+    const VERSION = "202612290001";
     if (global.FiliadosAdmin && global.FiliadosAdmin.VERSION && global.FiliadosAdmin.VERSION >= VERSION) {
         return;
     }
@@ -240,7 +240,7 @@
                         });
 
                         const frame = document.createElement("iframe");
-                        frame.src = "/conciliacao-institucional.html";
+                        frame.src = "/conciliacao-institucional.html?v=r53";
                         frame.title = "Mesa de conciliação cadastral";
                         frame.style.width = "100%";
                         frame.style.height = "85vh";
@@ -471,8 +471,24 @@
         }).join("");
     }
 
-    function abrirModalEdicao(id) {
-        const filiado = cacheLista.find(f => f.id == id);
+    function canEditFromConciliacao() {
+        return ["ADMIN", "DIRETORIA", "FUNCIONARIO"].includes(perfilAtual) &&
+            Boolean(document.getElementById("conciliacao-institucional-panel"));
+    }
+
+    async function editarDaConciliacao(id) {
+        const target = String(id ?? "");
+        if (!canEditFromConciliacao() || !/^[1-9]\d*$/.test(target) ||
+            !Number.isSafeInteger(Number(target))) throw Error("ACESSO_INDISPONIVEL");
+        const response = await window.Api.apiFetch("/api/filiados/" + encodeURIComponent(target), { cache: "no-store" });
+        if (!response.ok) throw Error("CADASTRO_INDISPONIVEL");
+        const filiado = await response.json();
+        if (!canEditFromConciliacao() || String(filiado?.id) !== target) throw Error("CADASTRO_DIVERGENTE");
+        abrirModalEdicao(Number(target), filiado);
+    }
+
+    function abrirModalEdicao(id, registro = null) {
+        const filiado = registro || cacheLista.find(f => f.id == id);
         if (!filiado) return;
 
         const modal = document.getElementById("modal-editar-filiado");
@@ -483,7 +499,7 @@
         modal.style.display = "flex";
         if (window.Utils?.lockScroll) window.Utils.lockScroll();
 
-        configurarFormEdicao(id);
+        configurarFormEdicao(id, filiado);
     }
 
     function gerarHtmlForm(f) {
@@ -718,7 +734,7 @@
         `;
     }
 
-    function configurarFormEdicao(id) {
+    function configurarFormEdicao(id, registro = null) {
         const form = document.getElementById("form-edicao-modal");
         const { gerarCamposDependentes, aplicarMascaraTelefone, aplicarMascaraCPF } = window.Utils || {};
 
@@ -727,7 +743,7 @@
             if (cpfInput) aplicarMascaraCPF(cpfInput);
         }
 
-        const filiado = cacheLista.find(f => f.id == id);
+        const filiado = registro || cacheLista.find(f => f.id == id);
 
         const situacaoSelect = form.querySelector('[name="situacao_sindical"]');
         if (situacaoSelect) {
@@ -1415,6 +1431,8 @@
         VERSION,
         inicializarFiliados,
         abrirModalEdicao,
+        canEditFromConciliacao,
+        editarDaConciliacao,
         confirmarArquivar,
         confirmarDesarquivar,
         uploadAvatar,

@@ -24,7 +24,24 @@ with sync_playwright() as p:
   page.locator('.review-card').screenshot(path=os.environ['CONCILIACAO_SCREENSHOT'])
  # All known categories and a fallback render without exception.
  count=page.evaluate('''() => {let n=0;for(const category of [...Object.keys(reviewGuidance),"UNKNOWN"]){const row={occurrence:1,category,cadastro:null,candidates:[],siga:[],d8:[],before:null,after:null,sourceUnit:null};reviewRows=[row];renderReview();if(document.querySelectorAll('.review-card').length!==1)throw Error(category);n++;}return n;}''')
- assert count==24
+ assert count==26
+ # R5.3: actual click passes the exact institutional ID, never the name.
+ page.evaluate("""() => {
+    window.editedId=null;
+    window.FiliadosAdmin={canEditFromConciliacao:()=>true,editarDaConciliacao:async id=>{window.editedId=id;}};
+    window.auditRow=null;window.openOperationalReview006=async row=>{window.auditRow=row.cadastro.id;};
+    reviewRows=[{occurrence:1,category:'UNIT_REVIEW',identityStatus:'CPF_MATCH',cadastro:{id:'42',nome:'Sintético'},candidates:[],siga:[],d8:[],before:'SEDE',after:'DEL 01 - Viana'}];
+    renderReview();
+ }""")
+ page.get_by_role('button',name='Editar',exact=True).click()
+ assert page.evaluate('editedId')=='42'
+ page.get_by_role('button',name='Corrigir com evidência').click()
+ assert page.evaluate('auditRow')=='42'
+ page.evaluate('FiliadosAdmin.canEditFromConciliacao=()=>false;renderReview()')
+ assert page.get_by_role('button',name='Editar',exact=True).count()==0
+ assert page.get_by_role('button',name='Corrigir com evidência').count()==1
+ page.evaluate('reviewRows[0].identityStatus="IDENTITY_CONFLICT";renderReview()')
+ assert page.get_by_role('button',name='Corrigir com evidência').count()==0
  assert not errors, errors
- print('CHROMIUM_RENDER=PASS; CATEGORIES=23; FALLBACK=PASS; SIAPE_HIGHLIGHT=PASS; DEDUP=PASS; DECISION_MEMORY=PASS; JS_ERRORS=0')
+ print('CHROMIUM_RENDER=PASS; CATEGORIES=25; FALLBACK=PASS; SIAPE_HIGHLIGHT=PASS; DEDUP=PASS; DECISION_MEMORY=PASS; JS_ERRORS=0')
  b.close()

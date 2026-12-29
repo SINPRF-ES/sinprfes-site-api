@@ -31,7 +31,7 @@
     status.textContent = 'Selecione Conciliação cadastral para enviar relatórios ou consultar pendências.';
     open.hidden = false;
     open.onclick = () => {
-      if (!frame.hasAttribute('src')) frame.src = '/conciliacao-institucional.html';
+      if (!frame.hasAttribute('src')) frame.src = '/conciliacao-institucional.html?v=r53';
       frame.hidden = false;
       status.hidden = true;
       frame.focus();

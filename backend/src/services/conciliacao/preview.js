@@ -1,6 +1,6 @@
 "use strict";
 const {nameKey,siape}=require("./d8.parser");
-const {matchIdentities}=require("./identity");
+const {matchIdentities,validCpf}=require("./identity");
 const units=Object.freeze({"DEL01-ES":"DEL 01 - Viana","NPF/DEL01-ES":"DEL 01 - Viana","DEL02-ES":"DEL 02 - Serra","NPF/DEL02-ES":"DEL 02 - Serra","NPF02-ES":"DEL 02 - Serra","DEL03-ES":"DEL 03 - Guarapari","NPF/DEL03-ES":"DEL 03 - Guarapari","DEL04-ES":"DEL 04 - Linhares","NPF/DEL04-ES":"DEL 04 - Linhares","NPF04-ES":"DEL 04 - Linhares"});
 function mapUnit(value) {
   const key = nameKey(value);
@@ -64,7 +64,6 @@ function preview({cadastro,siga,d8Servidor,d8Pensionista,allowPartial=false}){
   if(d.length>1)add("MULTIPLE_D8_ROWS",r.id,p.cpf);
   if(d.length&&r.arquivado_em)add("ARCHIVED_IN_D8",r.id,p.cpf);
   if(d.length&&r.situacao_sindical!=="FILIADO_SINPRF_ES")add("D8_MEMBERSHIP_REVIEW",r.id,p.cpf);
-  if(hasServer&&hasPension&&!d.length&&r.situacao_sindical==="FILIADO_SINPRF_ES")add("MEMBER_ABSENT_D8",r.id,p.cpf,{archived:!!r.arquivado_em});
   if(hasSiga&&hasServer&&!s.length&&d.some(x=>x.tipo==="SERVIDOR"))add("D8_SERVER_ABSENT_SIGA",r.id,p.cpf);
   if(s.length>1)add("MULTIPLE_FUNCTIONAL_LINKS",r.id,p.cpf);
   const active=s.filter(x=>x.vinculoAtivo);
@@ -79,6 +78,30 @@ function preview({cadastro,siga,d8Servidor,d8Pensionista,allowPartial=false}){
    if(!siape(r.siape))add("SIAPE_COMPLETION_CANDIDATE",r.id,p.cpf,{after:link.siape});
   }
   if(s.length&&!active.length)add("NO_ACTIVE_FUNCTIONAL_LINK",r.id,p.cpf);
+ }
+ // Evaluate membership independently of SIGA, only with both D8 models.
+ // Identity conflict is not proof of absence.
+ if(hasServer&&hasPension){
+  const matched=new Set(), possible=new Set();
+  const d8Identity=matchIdentities(cadastro,d8);
+  for(const q of d8Identity.proposals){
+   if(q.status==="CPF_MATCH"&&q.recordId!=null)matched.add(q.recordId);
+   else for(const id of q.candidateIds)possible.add(id);
+  }
+  for(const {document:x} of d8Identity.invalid){
+   const name=nameKey(x.nome), registration=x.tipo==="PENSIONISTA"?null:siape(x.siape);
+   for(const r of cadastro)if((name&&nameKey(r.nome)===name)||(registration&&siape(r.siape)===registration))possible.add(r.id);
+  }
+  for(const r of cadastro){
+   if(matched.has(r.id))continue;
+   const cpf=validCpf(r.cpf);
+   if(possible.has(r.id)||!cpf){
+    add("D8_ABSENCE_IDENTITY_REVIEW",r.id,cpf);
+    continue;
+   }
+   const coherent=Boolean(r.arquivado_em)||["NAO_FILIADO","FILIADO_OUTRO_SINDICATO"].includes(r.situacao_sindical);
+   add(coherent?"CADASTRO_ABSENT_D8":"MEMBER_ABSENT_D8",r.id,cpf,{archived:!!r.arquivado_em});
+  }
  }
  for(const r of cadastro)if(complete&&!seen.has(r.id)&&!reserved.has(r.id))add("CADASTRO_UNMATCHED_REVIEW",r.id,null);
  for(const x of invalid)add(x.status,null,null,{source:x.document.source});

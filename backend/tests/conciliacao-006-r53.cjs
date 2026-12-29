@@ -1,0 +1,20 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {preview}=require('../src/services/conciliacao/preview');
+const {buildContext}=require('../src/services/conciliacao/review');
+const {buildInstitutionalResponse}=require('../src/services/conciliacao/institutional.response');
+function cpf(seed){let d=String(seed).padStart(9,'0');for(let n=9;n<=10;n++){let total=0;for(let i=0;i<n;i++)total+=Number(d[i])*(n+1-i);d+=String((total*10%11)%10);}return d;}
+const record=(id,over={})=>({id:String(id),cpf:cpf(10000100+id),nome:'SINTETICO '+id,siape:String(id).padStart(7,'0'),situacao:'ATIVO',situacao_sindical:'FILIADO_SINPRF_ES',...over});
+const d8Row=(r,tipo='SERVIDOR')=>({cpf:r.cpf,nome:r.nome,siape:tipo==='PENSIONISTA'?'919191919':r.siape,tipo});
+const input=(cadastro,d8s=[],d8p=[],extra={})=>({cadastro,d8Servidor:{type:'SERVIDOR',competence:'11/2099',rows:d8s},d8Pensionista:{type:'PENSIONISTA',competence:'11/2099',rows:d8p},allowPartial:true,...extra});
+const codes=['MEMBER_ABSENT_D8','CADASTRO_ABSENT_D8','D8_ABSENCE_IDENTITY_REVIEW'];
+const absence=r=>r.alerts.filter(a=>codes.includes(a.code)).map(a=>[a.recordId,a.code]);
+test('critical absence includes records not found in SIGA or D8, even if SIGA not loaded',()=>{const a=record(1);assert.deepEqual(absence(preview(input([a]))),[['1','MEMBER_ABSENT_D8']]);});
+test('both D8 sources required; mismatched competence rejected',()=>{const a=record(1);const full=input([a]);assert.deepEqual(absence(preview({...full,d8Pensionista:null})),[]);assert.deepEqual(absence(preview({...full,d8Servidor:null})),[]);assert.throws(()=>preview({...full,d8Pensionista:{...full.d8Pensionista,competence:'12/2099'}}),/INCOMPLETE_OR_INCONSISTENT/);});
+test('status already compatible is flagged separately; unknown status is critical',()=>{const rows=[record(1,{situacao_sindical:'NAO_FILIADO'}),record(2,{situacao_sindical:'FILIADO_OUTRO_SINDICATO'}),record(3,{arquivado_em:'2099-01-01'}),record(4,{situacao_sindical:'DESCONHECIDO'})];const i=input(rows);const before=JSON.stringify(i);assert.deepEqual(absence(preview(i)),[['1','CADASTRO_ABSENT_D8'],['2','CADASTRO_ABSENT_D8'],['3','CADASTRO_ABSENT_D8'],['4','MEMBER_ABSENT_D8']]);assert.equal(JSON.stringify(i),before);});
+test('exact CPF in either D8 suppresses absence including pension namespace',()=>{const a=record(1),b=record(2);assert.deepEqual(absence(preview(input([a,b],[d8Row(a)],[d8Row(b,'PENSIONISTA')]))),[]);});
+test('different identifier and possible name match are not proof of absence',()=>{const a=record(1),b=record(2);assert.deepEqual(absence(preview(input([a],[{...d8Row(b),nome:a.nome}]))),[['1','D8_ABSENCE_IDENTITY_REVIEW']]);assert.deepEqual(absence(preview(input([{...a,cpf:null}]))),[['1','D8_ABSENCE_IDENTITY_REVIEW']]);});
+test('invalid document CPF with correlated name is inconclusive',()=>{const a=record(1);assert.deepEqual(absence(preview(input([a],[{...d8Row(a),cpf:'00000000000'}]))),[['1','D8_ABSENCE_IDENTITY_REVIEW']]);});
+test('reprocessing deterministic and manual correction changes priority without altering other status',()=>{const a=record(1);const i=input([a]);assert.deepEqual(absence(preview(i)),absence(preview(i)));assert.deepEqual(absence(preview(input([{...a,situacao_sindical:'NAO_FILIADO'}]))),[['1','CADASTRO_ABSENT_D8']]);});
+test('institutional response preserves exact id and masked CPF, read-only flags and source hash',()=>{const a=record(1);const i=input([a]);const r=preview(i);const response=buildInstitutionalResponse({...r,persistence:'NONE',capabilities:{apply:false,persist:false,exportPersonalData:false},reviewContext:buildContext(i),documents:{siga:{sha256:'a'.repeat(64)}}});const row=response.reviews.MEMBER_ABSENT_D8.rows[0];assert.equal(row.cadastro.id,'1');assert.match(row.cadastro.cpf,/^\*\*\*\.\*\*\*\.\*\*\*-/);assert.equal(response.sigaSha256,'a'.repeat(64));assert.equal(response.capabilities.apply,false);assert.equal(response.persistence,'NONE');});

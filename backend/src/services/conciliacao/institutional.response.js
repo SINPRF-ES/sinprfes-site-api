@@ -36,6 +36,7 @@ function buildInstitutionalResponse(result) {
     cadastroSource: result.cadastroSource,
     competence: result.competence,
     coverage: result.coverage,
+    sigaSha256: /^[0-9a-f]{64}$/.test(result.documents?.siga?.sha256 ?? "") ? result.documents.siga.sha256 : null,
     sources: result.sources,
     missingSources: result.missingSources,
     suppressedCategories: result.suppressedCategories,

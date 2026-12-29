@@ -37,6 +37,8 @@ function simulateDocuments(input, options = {}) {
     ].filter(Boolean),
     suppressedCategories: [
       !(sources.d8Servidor && sources.d8Pensionista) && "MEMBER_ABSENT_D8",
+      !(sources.d8Servidor && sources.d8Pensionista) && "CADASTRO_ABSENT_D8",
+      !(sources.d8Servidor && sources.d8Pensionista) && "D8_ABSENCE_IDENTITY_REVIEW",
       sources.coverage !== "COMPLETE" && "CADASTRO_UNMATCHED_REVIEW",
       !(sources.siga && sources.d8Servidor) && "D8_SERVER_ABSENT_SIGA"
     ].filter(Boolean),

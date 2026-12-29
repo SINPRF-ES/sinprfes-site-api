@@ -58,7 +58,10 @@ small { color: #69798c; }
   padding:16px;
   margin:14px 0;
 }
-.review-card h3 { margin:0 0 12px; }
+.review-card h3 { margin:0 0 12px; display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.d8-priority {color:#a02121;font-weight:750;}
+.review-card.d8-critical {border-left:5px solid #a02121;}
+.review-edit {font-size:14px;padding:7px 12px;}
 .compare {
   display:grid;
   grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
@@ -165,6 +168,8 @@ small { color: #69798c; }
     <div class="grid">
       <div class="metric">Compet&ecirc;ncia<strong id="competence">-</strong></div>
       <div class="metric">Ocorr&ecirc;ncias<strong id="total">-</strong></div>
+      <div class="metric d8-priority">Filiação a revisar (D8)<strong id="d8-critical-total">-</strong></div>
+      <div class="metric">Ausentes com situação compatível<strong id="d8-compatible-total">-</strong></div>
       <div class="metric">Altera&ccedil;&otilde;es aplicadas<strong>0</strong></div>
     </div>
   </section>
@@ -236,7 +241,9 @@ const labels = {
   CPF_COMPLETION_CANDIDATE: "Complementacao de CPF",
   FUNCTIONAL_STATUS_REVIEW: "Revisao da situacao funcional",
   ARCHIVED_IN_D8: "Arquivados presentes no D8",
-  MEMBER_ABSENT_D8: "Filiados ausentes no D8",
+  MEMBER_ABSENT_D8: "URGENTE — filiação a revisar: ausência nos D8",
+  CADASTRO_ABSENT_D8: "Ausentes nos D8 — situação já compatível",
+  D8_ABSENCE_IDENTITY_REVIEW: "ATENÇÃO — correspondência D8 não confirmada",
   IDENTITY_CONFLICT: "Conflitos de identidade",
   SIAPE_COMPLETION_CANDIDATE: "Complementacao de SIAPE",
   MULTIPLE_FUNCTIONAL_LINKS: "Multiplos vinculos",
@@ -312,7 +319,12 @@ function renderAlerts() {
 
   const term = $("filter").value.toLowerCase();
   const entries = Object.entries(result.counts)
-    .sort((a,b) => b[1] - a[1]);
+    .sort((a,b) => {
+      const priority = code => code === "MEMBER_ABSENT_D8" ? 0 :
+        code === "D8_ABSENCE_IDENTITY_REVIEW" ? 1 :
+        code === "CADASTRO_ABSENT_D8" ? 3 : 2;
+      return priority(a[0]) - priority(b[0]) || b[1] - a[1];
+    });
 
   const max = Math.max(1, ...entries.map(x => x[1]));
 
@@ -325,6 +337,7 @@ function renderAlerts() {
     const td = document.createElement("td");
     const categoryButton = document.createElement("button");
     categoryButton.className = "category-link";
+    if(code === "MEMBER_ABSENT_D8" || code === "D8_ABSENCE_IDENTITY_REVIEW") categoryButton.classList.add("d8-priority");
     categoryButton.textContent = label;
     categoryButton.addEventListener("click",
       () => openReview(code,label));
@@ -357,6 +370,8 @@ $("run").addEventListener("click",async () => {
   $("sources").replaceChildren();
   $("competence").textContent = "-";
   $("total").textContent = "-";
+  $("d8-critical-total").textContent = "-";
+  $("d8-compatible-total").textContent = "-";
   renderAlerts();
 
   try {
@@ -407,6 +422,9 @@ $("run").addEventListener("click",async () => {
 
     $("competence").textContent = data.competence ?? "Nao informada";
     $("total").textContent = data.totalAlerts;
+    const d8Complete = data.sources.d8Servidor != null && data.sources.d8Pensionista != null;
+    $("d8-critical-total").textContent = d8Complete ? (data.counts.MEMBER_ABSENT_D8 || 0) : "—";
+    $("d8-compatible-total").textContent = d8Complete ? (data.counts.CADASTRO_ABSENT_D8 || 0) : "—";
     $("coverage").hidden = false;
     $("coverage").textContent =
       data.coverage === "COMPLETE"
@@ -459,10 +477,22 @@ const reviewGuidance = Object.freeze({
     "arquivado tipo siape"
   ],
   "MEMBER_ABSENT_D8": [
-    "Filiado ausente nos D8 recebidos",
-    "Um cadastro de filiado com identidade localizada não tem registro nos D8 de servidores e pensionistas recebidos.",
-    "Confira a competência, os dois relatórios e a situação da filiação; ausência não implica desfiliação.",
-    "situacaoSindical arquivado"
+    "PRIORIDADE ALTA — filiação divergente ou não definida",
+    "O cadastro não foi localizado em nenhum dos dois D8 da mesma competência. O D8 é a referência institucional de filiação ao SINPRF-ES.",
+    "Confira a competência e a identidade e confirme o destino cadastral: não filiado, filiado a outro sindicato (com UF confirmada) ou arquivado. Não altere situação funcional nem contribuição por esta ocorrência. Registre a confirmação humana.",
+    "situacaoSindical ufSindicatoExterno arquivado"
+  ],
+  "CADASTRO_ABSENT_D8": [
+    "Ausência nos D8 — situação já compatível",
+    "O cadastro está ausente dos dois D8 e consta como não filiado, filiado a outro sindicato ou arquivado.",
+    "Confira se a classificação está correta. Não é necessário alterar um cadastro já regularizado apenas por continuar ausente. Esta ocorrência permanece como conferência documental.",
+    "situacaoSindical ufSindicatoExterno arquivado"
+  ],
+  "D8_ABSENCE_IDENTITY_REVIEW": [
+    "ATENÇÃO — identidade documental não confirmada",
+    "Não foi possível confirmar a correspondência com os D8: há candidato conflitante ou CPF interno não validado.",
+    "Resolva a identidade antes de concluir sobre filiação. Não deduza equivalência pelo nome ou por matrícula de pensionista.",
+    "nome cpf siape situacaoSindical arquivado"
   ],
   "IDENTITY_CONFLICT": [
     "Conflito de identidade",
@@ -567,7 +597,16 @@ const reviewGuidance = Object.freeze({
     "cpf"
   ]
 });
-const reviewFields = {nome:"Nome",cpf:"CPF (mascarado)",siape:"SIAPE",lotacao:"Lotação",situacao:"Situação",situacaoSindical:"Filiação",arquivado:"Arquivado",vinculoAtivo:"Vínculo ativo",tipo:"Tipo",page:"Página"};
+const reviewFields = {nome:"Nome",cpf:"CPF (mascarado)",siape:"SIAPE",lotacao:"Lotação",situacao:"Situação",situacaoSindical:"Filiação",ufSindicatoExterno:"UF do sindicato externo",arquivado:"Arquivado",vinculoAtivo:"Vínculo ativo",tipo:"Tipo",page:"Página"};
+// Use only the exact institutional record, never a name or candidate guess.
+function canOpenReviewEditor(row) {
+  const id=String(row.cadastro?.id??"");
+  if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) return false;
+  if (["IDENTITY_CONFLICT","SIAPE_CONFLICT","D8_ABSENCE_IDENTITY_REVIEW","AMBIGUOUS_CPF","AMBIGUOUS_SIAPE","SIAPE_NAME_REVIEW","NAME_ONLY_REVIEW"].includes(row.category) ||
+      ["IDENTITY_CONFLICT","SIAPE_CONFLICT","AMBIGUOUS_CPF","AMBIGUOUS_SIAPE","SIAPE_NAME_REVIEW","NAME_ONLY_REVIEW"].includes(row.identityStatus)) return false;
+  return row.identityStatus === "CPF_MATCH" ||
+    ["MEMBER_ABSENT_D8","CADASTRO_ABSENT_D8","CADASTRO_UNMATCHED_REVIEW"].includes(row.category);
+}
 function guidanceFor(row) {
   const entry = Object.hasOwn(reviewGuidance,row.category) ? reviewGuidance[row.category] : ["Ocorrência para revisão","Não há explicação específica para esta categoria na interface.","Consulte a regra e a documentação antes de decidir.",""];
   return {title:entry[0],reason:entry[1],instruction:entry[2],fields:entry[3].split(" ").filter(Boolean)};
@@ -628,6 +667,7 @@ function sourceCard(title,records,missing=false) {
     appendField(box,"Situacao",record.situacao);
     if(record.arquivado != null) appendField(box,"Arquivado",reviewValue(record.arquivado));
     appendField(box,"Filiacao",record.situacaoSindical);
+    appendField(box,"UF do sindicato externo",record.ufSindicatoExterno);
     appendField(box,"Vinculo ativo",record.vinculoAtivo);
     appendField(box,"Tipo",record.tipo);
     appendField(box,"Pagina",record.page);
@@ -719,6 +759,7 @@ function renderReview() {
   for (const r of filtered) {
     const card = document.createElement("article");
     card.className = "review-card";
+    if (r.category === "MEMBER_ABSENT_D8" || r.category === "D8_ABSENCE_IDENTITY_REVIEW") card.classList.add("d8-critical");
 
     const heading = document.createElement("h3");
 
@@ -729,7 +770,41 @@ function renderReview() {
        "Identidade pendente");
 
     card.append(heading);
+    const id = String(r.cadastro?.id ?? "");
+    const parentEditor = window.parent.FiliadosAdmin;
+    if (canOpenReviewEditor(r) && parentEditor?.canEditFromConciliacao?.()) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "review-edit";
+      button.textContent = "Editar";
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          await parentEditor.editarDaConciliacao(id);
+          $("review-status").textContent = "Cadastro aberto. Após salvar, execute nova simulação para atualizar as ocorrências.";
+        } catch {
+          $("review-status").textContent = "Não foi possível abrir o cadastro. Verifique seu acesso.";
+        } finally { button.disabled = false; }
+      });
+      heading.append(button);
+    }
 
+    if (canOpenReviewEditor(r) && !parentEditor?.canEditFromConciliacao?.()) {
+      reviewText(card,"small","Nesta sessão restrita, o editor geral não está disponível. Use a rotina operacional para as correções habilitadas ou encaminhe a revisão cadastral ao perfil com acesso ao editor.");
+    }
+    if (canOpenReviewEditor(r) && ["UNIT_REVIEW","FUNCTIONAL_STATUS_REVIEW"].includes(r.category) && typeof window.openOperationalReview006 === "function") {
+      const auditButton = document.createElement("button");
+      auditButton.type = "button";
+      auditButton.className = "review-edit";
+      auditButton.textContent = "Corrigir com evidência";
+      auditButton.addEventListener("click", async () => {
+        auditButton.disabled = true;
+        try { await window.openOperationalReview006(r); }
+        finally { auditButton.disabled = false; }
+      });
+      heading.append(auditButton);
+      reviewText(card,"small","Use a correção com evidência para registrar o histórico da Central.");
+    }
     renderGuidance(card,r);
     card.append(r3Controls(r));
     host.append(card);
@@ -1193,6 +1268,6 @@ $("run").addEventListener("click",() => {
   $("r31-panel").hidden = true;
 });
 </script>
-<script src="/js/conciliacao-operacional006.js"></script>
+<script src="/js/conciliacao-operacional006.js?v=r53"></script>
 </body>
 </html>

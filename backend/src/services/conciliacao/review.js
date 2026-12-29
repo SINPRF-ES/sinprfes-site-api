@@ -50,7 +50,8 @@ function cadastroView(record) {
     situacao: record.situacao ?? null,
     situacaoSindical:
       record.situacao_sindical ?? null,
-    arquivado: Boolean(record.arquivado_em)
+    arquivado: Boolean(record.arquivado_em),
+    ufSindicatoExterno: record.uf_sindicato_externo ?? null
   };
 }
 
