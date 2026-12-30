@@ -32,6 +32,7 @@
     },
 
     async showPage(page, perfil) {
+      if (this.page === 'convenios' && !global.CMSConveniosAdmin?.canLeave()) return;
       this.page = page || 'home';
       const homeEl = document.getElementById('cms-home-admin');
       const conveniosEl = document.getElementById('cms-convenios-admin');
@@ -56,7 +57,7 @@
 
       conveniosEl.innerHTML = `
         <div style="display:flex; flex-direction:column; gap:16px;">
-          <p style="margin:0; color:#475467;">Edite todos os convênios nesta tela e salve quando terminar.</p>
+          <p style="margin:0; color:#475467;">Gerencie cada convênio individualmente. Somente a ação de publicação o torna visível no site.</p>
           <div id="cms-blocks-admin" style="display:flex; flex-direction:column; gap:20px;"><p>Carregando convênios...</p></div>
         </div>
       `;
@@ -67,203 +68,222 @@
   global.CMSAdmin = CMSAdmin;
 })(window);
 
-
 (function (global) {
   if (global.CMSConveniosAdmin) return;
 
-  global.CMSConveniosAdmin = {
-    page: 'convenios',
-    blocks: [],
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char]);
+  const httpUrl = value => {
+    if (!value) return '';
+    try {
+      const parsed = new URL(value);
+      return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : '';
+    } catch { return ''; }
+  };
+  const sort = blocks => [...blocks].sort((a, b) =>
+    (Number(a.ordenacao) || 0) - (Number(b.ordenacao) || 0) || Number(a.id) - Number(b.id));
+  const message = (block, action) => action === 'publish'
+    ? 'Convênio publicado no site.'
+    : action === 'hide' ? 'Convênio retirado do site.'
+      : block.is_active ? 'Alterações publicadas no site.' : 'Rascunho salvo. Ainda não aparece no site.';
 
-    async loadBlocks(page) {
-      this.page = page || 'convenios';
+  global.CMSConveniosAdmin = {
+    blocks: [], selected: null, dirty: false, busy: false,
+    canLeave() {
+      return !this.busy && (!this.dirty || global.confirm('Descartar as alterações que ainda não foram salvas?'));
+    },
+
+    async loadBlocks() {
       const container = document.getElementById('cms-blocks-admin');
       if (!container) return;
-      container.innerHTML = '<p>Carregando...</p>';
-
+      this.selected = null;
+      this.dirty = false;
+      container.innerHTML = '<p>Carregando convênios...</p>';
       try {
-        const res = await window.Api.apiFetch(`/api/content-blocks?page=${this.page}&includeInactive=true`);
-        if (!res) throw new Error('Falha na conexão');
-        if (res.status === 401) return;
-        if (res.status === 403) {
-          container.innerHTML = '<p>Você não tem permissão para gerenciar o conteúdo do site.</p>';
-          return;
-        }
-        if (!res.ok) throw new Error(`Erro HTTP: ${res.status}`);
+        const res = await global.Api.apiFetch('/api/content-blocks?page=convenios&includeInactive=true');
+        if (!res?.ok) throw new Error(res?.status === 403 ? 'Acesso não autorizado.' : 'Não foi possível carregar os convênios.');
         const blocks = await res.json();
-        if (!Array.isArray(blocks)) throw new Error('Formato de dados inválido');
+        if (!Array.isArray(blocks)) throw new Error('Resposta inesperada.');
         this.blocks = blocks;
+        if (container !== document.getElementById('cms-blocks-admin')) return;
         this.renderBlocks();
       } catch (err) {
-        console.error('CMSConveniosAdmin.loadBlocks.Error', err);
-        container.innerHTML = `<div style="padding: 20px; border: 1px dashed #e74c3c; color: #e74c3c; border-radius: 8px; text-align: center;">Erro ao carregar convênios: ${err.message}</div>`;
+        container.textContent = err.message || 'Não foi possível carregar os convênios.';
       }
     },
 
-    renderBlocks() {
+    renderBlocks(status = '') {
       const container = document.getElementById('cms-blocks-admin');
       if (!container) return;
-      container.innerHTML = '';
-      const blocks = [...this.blocks].sort((a, b) => (a.ordenacao || 0) - (b.ordenacao || 0));
-
-      const toolbar = document.createElement('div');
-      toolbar.style.display = 'flex';
-      toolbar.style.flexDirection = 'column';
-      toolbar.style.gap = '10px';
-      toolbar.style.marginBottom = '12px';
-      toolbar.innerHTML = `
-        <p style="margin:0; color:#475467;">Edite todos os convênios nesta tela e salve quando terminar.</p>
-        <div style="display:flex; gap:10px; flex-wrap:wrap;">
-          <button class="btn btn-outline btn-sm" type="button" id="cms-add-block">+ Incluir outro convênio</button>
-          <button class="btn btn-primary btn-sm" type="button" id="cms-save-all">Salvar todos os blocos</button>
+      const blocks = sort(this.blocks);
+      container.innerHTML = `
+        <div style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;">
+          <h3 style="margin:0;">Convênios (${blocks.length})</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a class="btn btn-outline btn-sm" href="/convenios.html" target="_blank" rel="noopener noreferrer">Ver convênios no site</a>
+            <button type="button" class="btn btn-primary btn-sm" id="cms-new">+ Novo convênio</button>
+          </div>
         </div>
-      `;
-      container.appendChild(toolbar);
-
-      if (!blocks.length) {
-        container.innerHTML += '<p>Nenhum bloco encontrado para esta página.</p>';
-      }
-
-      document.getElementById('cms-save-all')?.addEventListener('click', () => this.saveAll());
-      document.getElementById('cms-add-block')?.addEventListener('click', () => this.createConvenio());
-
-      blocks.forEach((block) => {
-        const div = document.createElement('div');
-        div.className = 'section-box';
-        div.style.background = '#fff';
-        div.style.padding = '20px';
-        div.innerHTML = `
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; gap:10px; flex-wrap:wrap;">
-            <h4 style="margin:0; color:var(--ui-primary);">ID: ${block.id}</h4>
-            <label style="font-size:0.85rem; cursor: pointer; color:#334155; display:flex; align-items:center; gap:8px;">
-              <input type="checkbox" style="width:auto;" id="active-${block.id}" ${block.is_active ? 'checked' : ''}> Exibir no site
-            </label>
-          </div>
-          <div style="display:grid; grid-template-columns: 1fr; gap: 12px;">
-            <div class="field-group"><label>Título</label><input class="ui-input" type="text" id="title-${block.id}" value="${block.title || ''}"></div>
-            <div class="field-group"><label>Corpo (Texto)</label><textarea class="ui-textarea" id="body-${block.id}" rows="3">${block.body || ''}</textarea></div>
-            <div class="field-group"><label>Tipo de Mídia</label><select class="ui-select" id="type-${block.id}"><option value="image" ${block.media_type === 'image' ? 'selected' : ''}>Imagem</option><option value="video" ${block.media_type === 'video' ? 'selected' : ''}>Vídeo</option></select></div>
-            <div class="field-group">
-              <label>URL da Mídia (Cloudinary)</label>
-              <input class="ui-input" type="text" id="url-${block.id}" value="${block.media_url || ''}" placeholder="https://res.cloudinary.com/...">
-              <input type="file" id="upload-${block.id}" accept="image/*,video/*" style="display:none;">
-              <div style="display:flex; gap:8px; margin-top:8px; align-items:center; flex-wrap:wrap;">
-                <button class="btn btn-outline btn-sm" onclick="CMSConveniosAdmin.triggerUpload('${block.id}')" type="button">☁️ Upload mídia</button>
-                <span id="status-${block.id}" style="font-size:0.8rem; color:#64748b;"></span>
+        <p id="cms-feedback" role="status" style="margin:0;color:#17633c;">${esc(status)}</p>
+        <div id="cms-editor"></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:14px;">
+          ${blocks.map(block => {
+            const url = esc(httpUrl(block.media_url));
+            const active = block.is_active === true;
+            return `<article class="section-box" style="background:#fff;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0;">
+              <div style="height:128px;background:#f1f5f9;border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden;">
+                ${url && block.media_type !== 'video' ? `<img alt="" src="${url}" style="width:100%;height:100%;object-fit:contain;" loading="lazy">` : block.media_type === 'video' && url ? 'Vídeo' : 'Sem imagem'}
               </div>
-            </div>
-            <div class="field-group"><label>Link (URL Saiba Mais)</label><input class="ui-input" type="text" id="link-${block.id}" value="${block.link_url || ''}"></div>
-            <div class="field-group"><label>Ordem de exibição</label><select class="ui-select" id="order-${block.id}" data-order-select="true">${this.renderOrderOptions(block.ordenacao, blocks.length)}</select></div>
-          </div>
-        `;
-        container.appendChild(div);
-        const input = div.querySelector(`#upload-${block.id}`);
-        if (input) input.onchange = (e) => this.uploadMedia(block.id, e.target.files?.[0]);
+              <span style="align-self:flex-start;border-radius:20px;padding:4px 10px;font-size:.8rem;background:${active ? '#dcfce7' : '#f1f5f9'};color:${active ? '#166534' : '#475569'};">${active ? 'Publicado no site' : 'Não publicado'}</span>
+              <h4 style="margin:0;overflow-wrap:anywhere;">${esc(block.title || 'Convênio sem nome')}</h4>
+              <small>Posição ${esc(block.ordenacao)}</small>
+              <button type="button" class="btn btn-outline btn-sm" data-cms-edit="${esc(block.id)}">Editar convênio</button>
+            </article>`;
+          }).join('')}
+        </div>${blocks.length ? '' : '<p>Nenhum convênio cadastrado.</p>'}`;
+      container.querySelector('#cms-new').onclick = () => this.openEditor(null);
+      container.querySelectorAll('[data-cms-edit]').forEach(button => {
+        button.onclick = () => this.openEditor(button.dataset.cmsEdit);
       });
     },
 
-    renderOrderOptions(currentOrder, total) {
-      const normalizedCurrent = Number(currentOrder) || 1;
-      const amount = Math.max(total, normalizedCurrent);
-      let options = '';
-      for (let i = 1; i <= amount; i += 1) options += `<option value="${i}" ${i === normalizedCurrent ? 'selected' : ''}>${i}º</option>`;
-      return options;
+    openEditor(id) {
+      if (!this.canLeave()) return;
+      const block = id == null ? null : this.blocks.find(b => String(b.id) === String(id));
+      if (id != null && !block) return;
+      this.selected = block;
+      this.dirty = false;
+      const editor = document.getElementById('cms-editor');
+      if (!editor) return;
+      const current = block || {};
+      const active = current.is_active === true;
+      const order = current.ordenacao ?? (Math.max(0, ...this.blocks.map(b => Number(b.ordenacao) || 0)) + 1);
+      editor.innerHTML = `
+        <form id="cms-convenio-form" class="section-box" style="background:#fff;padding:20px;display:grid;gap:14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <h3 style="margin:0;">${block ? 'Editar convênio' : 'Novo convênio'}</h3>
+            <button type="button" class="btn btn-outline btn-sm" id="cms-cancel">Fechar</button>
+          </div>
+          <p style="margin:0;color:#475569;">${active ? 'Publicado. Atualizar no site torna as alterações públicas imediatamente.' : 'Não publicado. Salve um rascunho ou publique quando estiver pronto.'}</p>
+          <div class="field-group"><label for="cms-title">Nome do conveniado</label><input class="ui-input" id="cms-title" maxlength="120" required value="${esc(current.title)}"></div>
+          <div class="field-group"><label for="cms-body">Descrição e benefícios</label><textarea class="ui-textarea" id="cms-body" rows="5" maxlength="5000">${esc(current.body)}</textarea></div>
+          <div class="field-group"><label for="cms-type">Imagem ou vídeo</label><select class="ui-select" id="cms-type"><option value="image">Imagem</option><option value="video"${current.media_type === 'video' ? ' selected' : ''}>Vídeo</option></select></div>
+          <div class="field-group">
+            <label for="cms-media">Endereço da mídia (opcional)</label>
+            <input class="ui-input" id="cms-media" maxlength="500" value="${esc(current.media_url)}">
+            <input id="cms-upload" type="file" accept="image/*,video/*">
+            <div id="cms-media-status" role="status" aria-live="polite"></div>
+          </div>
+          <div class="field-group"><label for="cms-link">Endereço do botão Saiba mais (opcional)</label><input class="ui-input" id="cms-link" value="${esc(current.link_url)}"></div>
+          <div class="field-group"><label for="cms-order">Posição na lista (menor número aparece primeiro)</label><input class="ui-input" id="cms-order" type="number" min="1" max="2147483647" step="1" required value="${esc(order)}"></div>
+          <div id="cms-preview" style="background:#f8fafc;border:1px solid #dbe3ed;border-radius:8px;padding:14px;"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${active ? '<button type="submit" class="btn btn-primary btn-sm" data-action="save">Atualizar no site</button><button type="button" class="btn btn-outline btn-sm" id="cms-hide">Despublicar</button>' : '<button type="submit" class="btn btn-outline btn-sm" data-action="save">Salvar rascunho</button><button type="submit" class="btn btn-primary btn-sm" data-action="publish">Publicar no site</button>'}
+          </div>
+          <p id="cms-editor-status" role="status" aria-live="polite" style="margin:0;"></p>
+        </form>`;
+      const form = editor.querySelector('form');
+      form.addEventListener('input', () => { this.dirty = true; this.renderPreview(); });
+      form.onsubmit = event => {
+        event.preventDefault();
+        this.save(event.submitter?.dataset.action || 'save');
+      };
+      editor.querySelector('#cms-cancel').onclick = () => {
+        if (!this.canLeave()) return;
+        this.selected = null; this.dirty = false; editor.innerHTML = '';
+      };
+      editor.querySelector('#cms-upload').onchange = event => this.uploadMedia(event.target.files?.[0]);
+      const hide = editor.querySelector('#cms-hide');
+      if (hide) hide.onclick = () => this.save('hide');
+      this.renderPreview();
+      editor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      editor.querySelector('#cms-title').focus();
     },
 
-    triggerUpload(id) { document.getElementById(`upload-${id}`)?.click(); },
-
-    async uploadMedia(id, file) {
-      if (!file) return;
-      const statusEl = document.getElementById(`status-${id}`);
-      const urlEl = document.getElementById(`url-${id}`);
-      if (statusEl) statusEl.textContent = 'Enviando e otimizando...';
-      try {
-        const fd = new FormData();
-        fd.append('file', file);
-        const uploadRes = await window.Api.apiFetch('/api/content-blocks/upload-media', { method: 'POST', body: fd });
-        if (!uploadRes?.ok) {
-          const errData = await uploadRes.json().catch(() => ({}));
-          throw new Error(errData.error || 'Falha no upload');
-        }
-        const up = await uploadRes.json();
-        if (urlEl) urlEl.value = up.url || '';
-        if (statusEl) { statusEl.textContent = 'Upload concluído com sucesso.'; statusEl.style.color = 'green'; }
-      } catch (err) {
-        console.error('CMSConveniosAdmin.uploadMedia.Error', err);
-        if (statusEl) { statusEl.textContent = `Erro: ${err.message}`; statusEl.style.color = 'red'; }
-      }
-    },
-
-    collectBlockData(id) {
+    readForm() {
+      const val = id => document.getElementById(id)?.value || '';
       return {
-        title: document.getElementById(`title-${id}`)?.value,
-        body: document.getElementById(`body-${id}`)?.value,
-        media_type: document.getElementById(`type-${id}`)?.value,
-        media_url: document.getElementById(`url-${id}`)?.value,
-        link_url: document.getElementById(`link-${id}`)?.value,
-        ordenacao: parseInt(document.getElementById(`order-${id}`)?.value, 10) || 1,
-        is_active: !!document.getElementById(`active-${id}`)?.checked,
-        page: this.page,
+        title: val('cms-title').trim(), body: val('cms-body'), media_type: val('cms-type'),
+        media_url: val('cms-media').trim(), link_url: val('cms-link').trim(), ordenacao: Number(val('cms-order')),
       };
     },
 
-    async createConvenio() {
-      try {
-        const res = await window.Api.apiFetch('/api/content-blocks', { method: 'POST', body: { page: 'convenios', title: 'Novo convênio', is_active: true } });
-        if (!res?.ok) {
-          const errData = res ? await res.json() : {};
-          throw new Error(errData.error || 'Erro ao criar convênio');
-        }
-        await this.loadBlocks(this.page);
-      } catch (err) {
-        alert(`Erro ao incluir convênio: ${err.message}`);
-      }
+    renderPreview() {
+      const el = document.getElementById('cms-preview');
+      if (!el) return;
+      const data = this.readForm(), url = esc(httpUrl(data.media_url));
+      el.innerHTML = `<strong>Prévia simplificada</strong><div style="margin-top:10px;">
+        ${url && data.media_type === 'image' ? `<img src="${url}" alt="" style="width:100%;max-height:200px;object-fit:contain;">` : url ? '<p>Vídeo selecionado</p>' : ''}
+        <h4 style="overflow-wrap:anywhere;">${esc(data.title || 'Nome do conveniado')}</h4>
+        <p style="white-space:pre-wrap;overflow-wrap:anywhere;">${esc(data.body)}</p>
+        ${httpUrl(data.link_url) ? '<span>Saiba mais</span>' : ''}
+      </div>`;
     },
 
-    async saveAll() {
-      const blocks = [...this.blocks];
-      if (!blocks.length) return;
-      const duplicatedOrders = new Set();
-      const seen = new Set();
-      blocks.forEach((block) => {
-        const order = parseInt(document.getElementById(`order-${block.id}`)?.value, 10) || 1;
-        if (seen.has(order)) duplicatedOrders.add(order);
-        seen.add(order);
-      });
-      if (duplicatedOrders.size) {
-        alert(`Há ordens repetidas (${[...duplicatedOrders].join(', ')}). Ajuste antes de salvar.`);
-        return;
-      }
+    setBusy(busy) {
+      this.busy = busy;
+      document.querySelectorAll('#cms-convenio-form button, #cms-convenio-form input, #cms-convenio-form select, #cms-convenio-form textarea, #cms-new, [data-cms-edit], #cms-page-home, #cms-page-convenios').forEach(el => { el.disabled = busy; });
+    },
 
-      const btnSave = document.getElementById('cms-save-all');
-      const originalHtml = btnSave?.innerHTML;
-
+    async uploadMedia(file) {
+      if (!file || this.busy) return;
+      const status = document.getElementById('cms-media-status');
+      this.setBusy(true);
+      status.textContent = 'Enviando mídia...';
       try {
-        if (btnSave) {
-          btnSave.disabled = true;
-          btnSave.setAttribute('aria-busy', 'true');
-          btnSave.innerHTML = '<span class="ui-spinner" aria-hidden="true"></span> Salvando...';
-        }
+        const fd = new FormData();
+        fd.append('file', file);
+        const res = await global.Api.apiFetch('/api/content-blocks/upload-media', { method: 'POST', body: fd });
+        if (!res?.ok) throw new Error('Não foi possível enviar a mídia.');
+        const up = await res.json();
+        if (!httpUrl(up.url)) throw new Error('Endereço de mídia inválido.');
+        document.getElementById('cms-media').value = up.url;
+        document.getElementById('cms-type').value = file.type.startsWith('video/') ? 'video' : 'image';
+        this.dirty = true;
+        this.renderPreview();
+        status.textContent = 'Mídia enviada. Salve ou publique o convênio para vincular o arquivo.';
+      } catch (err) { status.textContent = err.message; }
+      finally { this.setBusy(false); }
+    },
 
-        for (const block of blocks) {
-          const data = this.collectBlockData(block.id);
-          const res = await window.Api.apiFetch(`/api/content-blocks/${block.id}`, { method: 'PUT', body: data });
-          if (!res?.ok) {
-            const errData = res ? await res.json() : {};
-            throw new Error(`Falha ao salvar: ${errData.error || errData.message || 'erro desconhecido'}`);
-          }
+    async save(action) {
+      if (this.busy) return;
+      const selected = this.selected;
+      const form = document.getElementById('cms-convenio-form');
+      const status = document.getElementById('cms-editor-status');
+      if (!form || !status) return;
+      if (action === 'hide' && (!selected?.is_active || !global.confirm('Retirar este convênio do site? Alterações não salvas serão descartadas.'))) return;
+      const data = action === 'hide' ? { is_active: false } : this.readForm();
+      if (action !== 'hide') {
+        if (!form.reportValidity() || !data.title) { status.textContent = 'Informe o nome do conveniado.'; return; }
+        if (!Number.isInteger(data.ordenacao) || data.ordenacao < 1 || data.ordenacao > 2147483647) { status.textContent = 'Informe uma posição válida.'; return; }
+        for (const field of ['media_url', 'link_url']) {
+          if (data[field] === (selected?.[field] || '')) continue;
+          if (data[field] && !httpUrl(data[field])) { status.textContent = 'Use endereços completos começando com https:// ou http://.'; return; }
+          data[field] = httpUrl(data[field]);
         }
-        alert('Todos os blocos foram atualizados com sucesso!');
-        await this.loadBlocks(this.page);
-      } catch (err) {
-        alert(`Erro ao salvar: ${err.message}`);
-      } finally {
-        if (btnSave) {
-          btnSave.disabled = false;
-          btnSave.removeAttribute('aria-busy');
-          btnSave.innerHTML = originalHtml;
-        }
+        data.is_active = action === 'publish' || selected?.is_active === true;
       }
+      if (!selected) data.page = 'convenios';
+      this.setBusy(true);
+      status.textContent = 'Salvando...';
+      try {
+        const path = selected ? '/api/content-blocks/' + encodeURIComponent(selected.id) : '/api/content-blocks';
+        const res = await global.Api.apiFetch(path, { method: selected ? 'PUT' : 'POST', body: data });
+        if (!res?.ok) {
+          const error = res ? await res.json().catch(() => ({})) : {};
+          throw new Error(error.error || 'Não foi possível salvar.');
+        }
+        const saved = await res.json();
+        if (!saved?.id || saved.page !== 'convenios' || saved.is_active !== data.is_active) throw new Error('Resposta inesperada. Reabra a lista para confirmar o estado antes de repetir.');
+        this.blocks = [...this.blocks.filter(b => String(b.id) !== String(saved.id)), saved];
+        this.dirty = false;
+        this.selected = null;
+        this.renderBlocks(message(saved, action));
+      } catch (err) {
+        status.textContent = err.message + ' Caso a conexão tenha falhado durante o envio, confirme o estado na lista antes de repetir.';
+      } finally { this.setBusy(false); }
     },
   };
 })(window);

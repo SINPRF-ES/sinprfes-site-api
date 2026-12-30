@@ -13,7 +13,12 @@ const upload = multer({
 });
 
 // Público: Ver blocos (GET /api/content-blocks?page=home)
-router.get("/", contentBlockController.getBlocks);
+const editContent = requirePermission("EDIT_CONTENT");
+router.get("/", (req, res, next) => {
+  if (req.query.includeInactive !== "true") return next();
+  res.set("Cache-Control", "private, no-store");
+  return authMiddleware(req, res, () => editContent(req, res, next));
+}, contentBlockController.getBlocks);
 
 // Privado: Criar bloco (POST /api/content-blocks)
 router.post("/",
