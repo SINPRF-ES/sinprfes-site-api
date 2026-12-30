@@ -23,6 +23,18 @@ function escopoPublico(req, _res, next) {
 // Leitura
 router.get("/", escopoPublico, optionalAuth, noticiasController.listar);
 router.get("/public/:publicRef", escopoPublico, optionalAuth, noticiasController.detalharPublicaPorRef);
+router.get("/:id/revisoes",
+  escopoPublico,
+  authMiddleware,
+  requirePermission("NOTICIAS_GERENCIAR"),
+  noticiasController.listarRevisoes
+);
+router.get("/:id/revisoes/:revisaoId",
+  escopoPublico,
+  authMiddleware,
+  requirePermission("NOTICIAS_GERENCIAR"),
+  noticiasController.detalharRevisao
+);
 router.get("/:id", escopoPublico, optionalAuth, noticiasController.detalhar);
 
 // Gestão

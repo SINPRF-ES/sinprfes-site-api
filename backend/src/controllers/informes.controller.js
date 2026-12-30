@@ -7,6 +7,144 @@ const { parseUuid } = require("../utils/parseUuid");
 const { ehPerfilGestao } = require("../shared/canon");
 
 const INFORMES_POR_PAGINA = 3;
+const REVISOES_POR_PAGINA_PADRAO = 20;
+const REVISOES_POR_PAGINA_MAX = 50;
+const HEX_SHA256_RE = /^[0-9a-f]{64}$/;
+
+const SHA256_K = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+function sha256Hex(input) {
+  const str = String(input ?? "");
+  const bytes = [];
+  for (let i = 0; i < str.length; i++) {
+    let code = str.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+      const low = str.charCodeAt(i + 1);
+      if (low >= 0xdc00 && low <= 0xdfff) {
+        code = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00);
+        i++;
+      }
+    }
+    if (code < 0x80) bytes.push(code);
+    else if (code < 0x800) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    else if (code < 0x10000) bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    else bytes.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+  }
+  const bitLen = bytes.length * 8;
+  bytes.push(0x80);
+  while (bytes.length % 64 !== 56) bytes.push(0);
+  const hi = Math.floor(bitLen / 0x100000000);
+  const lo = bitLen >>> 0;
+  bytes.push((hi >>> 24) & 0xff, (hi >>> 16) & 0xff, (hi >>> 8) & 0xff, hi & 0xff);
+  bytes.push((lo >>> 24) & 0xff, (lo >>> 16) & 0xff, (lo >>> 8) & 0xff, lo & 0xff);
+
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+  const w = new Array(64);
+  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+
+  for (let offset = 0; offset < bytes.length; offset += 64) {
+    for (let i = 0; i < 16; i++) {
+      const j = offset + i * 4;
+      w[i] = ((bytes[j] << 24) | (bytes[j + 1] << 16) | (bytes[j + 2] << 8) | bytes[j + 3]) >>> 0;
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0 = (rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3)) >>> 0;
+      const s1 = (rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10)) >>> 0;
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+    for (let i = 0; i < 64; i++) {
+      const S1 = (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) >>> 0;
+      const ch = ((e & f) ^ (~e & g)) >>> 0;
+      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) >>> 0;
+      const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+  }
+  return [h0, h1, h2, h3, h4, h5, h6, h7].map((v) => v.toString(16).padStart(8, "0")).join("");
+}
+
+function editorialFingerprint(row) {
+  if (!row) return "";
+  return sha256Hex(JSON.stringify([
+    String(row.titulo ?? ""),
+    String(row.subtitulo ?? ""),
+    String(row.conteudo ?? ""),
+    toDateOnly(row.data_informe) || "",
+  ]));
+}
+
+function setNoStoreHeaders(res) {
+  if (res && typeof res.set === "function") {
+    res.set("Cache-Control", "no-store, private");
+    res.set("Pragma", "no-cache");
+    res.set("Vary", "Authorization, Cookie");
+  }
+}
+
+function parsePositiveIntParam(raw, defaultValue) {
+  if (raw === undefined || raw === null || raw === "") return defaultValue;
+  if (typeof raw !== "string" && typeof raw !== "number") return null;
+  const str = String(raw).trim();
+  if (!/^\d+$/.test(str)) return null;
+  const value = Number.parseInt(str, 10);
+  if (!Number.isSafeInteger(value) || value < 1) return null;
+  return value;
+}
+
+function formatRevisaoSummary(row) {
+  return {
+    id: row.id,
+    informe_id: row.informe_id,
+    revisao_numero: row.revisao_numero,
+    origem: row.origem,
+    is_baseline: row.origem === "BASELINE",
+    titulo: row.titulo,
+    subtitulo: row.subtitulo,
+    data_informe: toDateOnly(row.data_informe),
+    resumo: row.resumo || "",
+    conteudo_tamanho: Number(row.conteudo_tamanho || 0),
+    autoria_registrada: Boolean(row.editor_ref),
+    editor_ref: row.editor_ref || null,
+    criado_em: row.criado_em,
+  };
+}
+
+function formatRevisaoDetail(row) {
+  return {
+    id: row.id,
+    informe_id: row.informe_id,
+    revisao_numero: row.revisao_numero,
+    origem: row.origem,
+    is_baseline: row.origem === "BASELINE",
+    titulo: row.titulo ?? "",
+    subtitulo: row.subtitulo ?? "",
+    conteudo: row.conteudo ?? "",
+    data_informe: toDateOnly(row.data_informe),
+    autoria_registrada: Boolean(row.editor_ref),
+    editor_ref: row.editor_ref || null,
+    criado_em: row.criado_em,
+  };
+}
+
+function verificarEscopoInforme(req) {
+  return !req.audienciaEscopo || req.audienciaEscopo === "INTERNA";
+}
 
 async function gerarPublicRefInforme(client, informe) {
   if (informe.public_ref) return informe.public_ref;
@@ -279,8 +417,13 @@ exports.detalhar = async (req, res) => {
 
     informe.midias = annotateMidiasCover(midiaRows, informe.capa_midia_id);
 
+    const serialized = serializeInformeRow(informe);
+    const responseBody = isGestao
+      ? { ...serialized, versao_conteudo: editorialFingerprint(informe), requestId }
+      : { ...serialized, requestId };
+
     log.info("INFORMES_DETAIL_SUCCESS", { endpoint, method, requestId, atorId, profile, id, durationMs: Date.now() - start });
-    return res.json({ ...serializeInformeRow(informe), requestId });
+    return res.json(responseBody);
   } catch (err) {
     return handleDbError(err, res, requestId, "Erro ao detalhar informe.");
   }
@@ -379,7 +522,7 @@ exports.criar = async (req, res) => {
     }
 
     log.info("INFORMES_CREATE_SUCCESS", { endpoint, method, requestId, atorId, profile, durationMs: Date.now() - start });
-    return res.status(201).json({ ...serializeInformeRow(createdRow), requestId });
+    return res.status(201).json({ ...serializeInformeRow(createdRow), versao_conteudo: editorialFingerprint(createdRow), requestId });
   } catch (err) {
     return handleDbError(err, res, requestId, "Erro ao criar informe.");
   }
@@ -397,32 +540,83 @@ exports.atualizar = async (req, res) => {
   if (!atorId) return res.status(401).json({ success: false, message: "Não autenticado", requestId });
   const profile = req.user?.perfil_acesso;
 
+  let client;
+  let inTransaction = false;
+
   try {
     const { titulo, subtitulo, conteudo, capa_url, destaque, data_informe } = req.body;
     const dataInformeCanonico = toDateOnlyTimestamp(data_informe);
 
-    const { rows: estadoRows } = await pool.query(
-      "SELECT status, status_editorial, is_editable FROM informes WHERE id = $1",
+    client = await pool.connect();
+    await client.query("BEGIN");
+    inTransaction = true;
+
+    const { rows: estadoRows } = await client.query(
+      "SELECT id, status, status_editorial, is_editable, titulo, subtitulo, conteudo, data_informe FROM informes WHERE id = $1 FOR UPDATE",
       [id]
     );
 
     if (estadoRows.length === 0) {
+      await client.query("ROLLBACK");
+      inTransaction = false;
       return res.status(404).json({ success: false, message: "Informe não encontrado.", requestId });
     }
 
     const informeAlvo = estadoRows[0];
     if (informeAlvo.status_editorial === "ARQUIVADA" || informeAlvo.is_editable === false) {
+      await client.query("ROLLBACK");
+      inTransaction = false;
       return res.status(409).json({ success: false, message: "Este informe está arquivado e não pode mais ser editado.", code: "ARCHIVED_NEWS_IMMUTABLE", requestId });
     }
 
     if (req.body.status !== undefined && req.body.status !== informeAlvo.status) {
+      await client.query("ROLLBACK");
+      inTransaction = false;
       return res.status(400).json({ success: false, message: "Use a ação específica de publicação.", requestId });
+    }
+    if (req.body.expected_status !== undefined && req.body.expected_status !== informeAlvo.status) {
+      await client.query("ROLLBACK");
+      inTransaction = false;
+      return res.status(409).json({
+        success: false,
+        message: "O estado editorial deste informe mudou em outra sessão. Suas alterações locais foram preservadas.",
+        code: "EDITORIAL_STATE_CONFLICT",
+        requestId,
+      });
     }
     const expectedStatus = req.body.expected_status || informeAlvo.status;
     if (!["RASCUNHO", "PUBLICADA"].includes(expectedStatus)) {
+      await client.query("ROLLBACK");
+      inTransaction = false;
       return res.status(409).json({ success: false, message: "Estado editorial inválido.", requestId });
     }
-    const { rows } = await pool.query(
+    if (req.body.expected_versao !== undefined) {
+      if (typeof req.body.expected_versao !== "string" || !HEX_SHA256_RE.test(req.body.expected_versao)) {
+        await client.query("ROLLBACK");
+        inTransaction = false;
+        return res.status(400).json({
+          success: false,
+          message: "Versão editorial esperada inválida.",
+          code: "INVALID_EDITORIAL_VERSION",
+          requestId,
+        });
+      }
+      const versaoAtual = editorialFingerprint(informeAlvo);
+      if (req.body.expected_versao !== versaoAtual) {
+        await client.query("ROLLBACK");
+        inTransaction = false;
+        return res.status(409).json({
+          success: false,
+          message: "Este informe foi alterado por outra sessão antes de salvar. Suas alterações locais foram preservadas.",
+          code: "EDITORIAL_CONFLICT",
+          requestId,
+        });
+      }
+    }
+
+    await client.query("SELECT set_config('app.editorial_actor_id', $1, true)", [String(atorId).slice(0, 128)]);
+
+    const { rows } = await client.query(
       `UPDATE informes
        SET titulo = COALESCE($1, titulo),
            subtitulo = COALESCE($2, subtitulo),
@@ -437,13 +631,152 @@ exports.atualizar = async (req, res) => {
     );
 
     if (rows.length === 0) {
+      await client.query("ROLLBACK");
+      inTransaction = false;
+      return res.status(409).json({
+        success: false,
+        message: "Não foi possível atualizar devido a alteração concorrente de estado. Suas alterações locais foram preservadas.",
+        code: "EDITORIAL_CONFLICT",
+        requestId,
+      });
+    }
+
+    await client.query("COMMIT");
+    inTransaction = false;
+
+    log.info("INFORMES_UPDATE_SUCCESS", { endpoint, method, requestId, atorId, profile, id, durationMs: Date.now() - start });
+    return res.json({ ...serializeInformeRow(rows[0]), versao_conteudo: editorialFingerprint(rows[0]), requestId });
+  } catch (err) {
+    if (inTransaction) {
+      try { await client.query("ROLLBACK"); } catch {}
+    }
+    return handleDbError(err, res, requestId, "Erro ao atualizar informe.");
+  } finally {
+    client?.release();
+  }
+};
+
+exports.listarRevisoes = async (req, res) => {
+  const start = Date.now();
+  const requestId = req.requestId || uuidv4();
+  setNoStoreHeaders(res);
+
+  const atorId = req.user?.id;
+  if (!atorId) return res.status(401).json({ success: false, message: "Não autenticado", requestId });
+  if (!verificarGestao(req) || !verificarEscopoInforme(req)) {
+    return res.status(403).json({ success: false, message: "Acesso negado.", requestId });
+  }
+
+  const id = parseInformeId(req, res, requestId);
+  if (id === null) return;
+
+  const pagina = parsePositiveIntParam(req.query?.pagina, 1);
+  const limiteSolicitado = parsePositiveIntParam(req.query?.limite, REVISOES_POR_PAGINA_PADRAO);
+  if (pagina === null || limiteSolicitado === null) {
+    return res.status(400).json({
+      success: false,
+      message: "Parâmetros de paginação inválidos.",
+      code: "INVALID_QUERY_PARAMS",
+      requestId,
+    });
+  }
+  const limite = Math.min(limiteSolicitado, REVISOES_POR_PAGINA_MAX);
+  const offset = (pagina - 1) * limite;
+
+  const endpoint = `/api/informes/${id}/revisoes`;
+  try {
+    const { rows: parentRows } = await pool.query("SELECT id FROM informes WHERE id = $1", [id]);
+    if (parentRows.length === 0) {
       return res.status(404).json({ success: false, message: "Informe não encontrado.", requestId });
     }
 
-    log.info("INFORMES_UPDATE_SUCCESS", { endpoint, method, requestId, atorId, profile, id, durationMs: Date.now() - start });
-    return res.json({ ...serializeInformeRow(rows[0]), requestId });
+    const { rows: countRows } = await pool.query(
+      "SELECT COUNT(*)::int AS total FROM informes_revisoes WHERE informe_id = $1",
+      [id]
+    );
+    const total = Number(countRows[0]?.total || 0);
+
+    const { rows } = await pool.query(
+      `SELECT id, informe_id, revisao_numero, origem, titulo, subtitulo, data_informe, editor_ref, criado_em,
+              char_length(COALESCE(conteudo, ''))::int AS conteudo_tamanho,
+              left(regexp_replace(COALESCE(conteudo, ''), '\\s+', ' ', 'g'), 140) AS resumo
+       FROM informes_revisoes
+       WHERE informe_id = $1
+       ORDER BY revisao_numero DESC, id DESC
+       LIMIT $2 OFFSET $3`,
+      [id, limite, offset]
+    );
+
+    const totalPages = Math.max(1, Math.ceil(total / limite));
+    log.info("INFORMES_REVISIONS_LIST_SUCCESS", { endpoint, method: "GET", requestId, atorId, id, count: rows.length, durationMs: Date.now() - start });
+    return res.json({
+      items: rows.map(formatRevisaoSummary),
+      pagination: {
+        page: pagina,
+        perPage: limite,
+        totalItems: total,
+        totalPages,
+      },
+      requestId,
+    });
   } catch (err) {
-    return handleDbError(err, res, requestId, "Erro ao atualizar informe.");
+    if (err?.code === "42P01") {
+      return res.status(503).json({
+        success: false,
+        code: "REVISION_HISTORY_UNAVAILABLE",
+        message: "Histórico de revisões ainda não disponível neste ambiente.",
+        requestId,
+      });
+    }
+    log.error("INFORMES_REVISIONS_LIST_FAILED", { endpoint, method: "GET", requestId, atorId, id, errorMessage: err.message });
+    return handleDbError(err, res, requestId, "Erro ao listar revisões do informe.");
+  }
+};
+
+exports.detalharRevisao = async (req, res) => {
+  const start = Date.now();
+  const requestId = req.requestId || uuidv4();
+  setNoStoreHeaders(res);
+
+  const atorId = req.user?.id;
+  if (!atorId) return res.status(401).json({ success: false, message: "Não autenticado", requestId });
+  if (!verificarGestao(req) || !verificarEscopoInforme(req)) {
+    return res.status(403).json({ success: false, message: "Acesso negado.", requestId });
+  }
+
+  const id = parseInformeId(req, res, requestId);
+  if (id === null) return;
+  const revisaoId = parseUuid(String(req.params.revisaoId || ""));
+  if (!revisaoId) {
+    return res.status(400).json({ success: false, message: "ID de revisão inválido.", requestId });
+  }
+
+  const endpoint = `/api/informes/${id}/revisoes/${revisaoId}`;
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, informe_id, revisao_numero, origem, titulo, subtitulo, conteudo, data_informe, editor_ref, criado_em
+       FROM informes_revisoes
+       WHERE id = $1 AND informe_id = $2`,
+      [revisaoId, id]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: "Revisão não encontrada para este informe.", requestId });
+    }
+
+    log.info("INFORMES_REVISION_DETAIL_SUCCESS", { endpoint, method: "GET", requestId, atorId, id, revisaoId, durationMs: Date.now() - start });
+    return res.json({ ...formatRevisaoDetail(rows[0]), requestId });
+  } catch (err) {
+    if (err?.code === "42P01") {
+      return res.status(503).json({
+        success: false,
+        code: "REVISION_HISTORY_UNAVAILABLE",
+        message: "Histórico de revisões ainda não disponível neste ambiente.",
+        requestId,
+      });
+    }
+    log.error("INFORMES_REVISION_DETAIL_FAILED", { endpoint, method: "GET", requestId, atorId, id, revisaoId, errorMessage: err.message });
+    return handleDbError(err, res, requestId, "Erro ao detalhar revisão do informe.");
   }
 };
 

@@ -18,6 +18,20 @@ function escopoInterno(req, _res, next) {
 
 router.get("/", authMiddleware, escopoInterno, informesController.listar);
 router.get("/ref/:publicRef", authMiddleware, escopoInterno, informesController.detalharPorRef);
+router.get(
+  "/:id/revisoes",
+  authMiddleware,
+  escopoInterno,
+  requirePermission("NOTICIAS_GERENCIAR"),
+  informesController.listarRevisoes
+);
+router.get(
+  "/:id/revisoes/:revisaoId",
+  authMiddleware,
+  escopoInterno,
+  requirePermission("NOTICIAS_GERENCIAR"),
+  informesController.detalharRevisao
+);
 router.get("/:id", authMiddleware, escopoInterno, informesController.detalhar);
 
 router.post(
