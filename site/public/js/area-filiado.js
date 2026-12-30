@@ -23,7 +23,7 @@
     }
 
     const { configurarNavegacao, configurarDrawerMobile } = window.Navegacao || {};
-    const { renderSidebarNav, syncVisibility } = window.AreaFiliadoNavigation || {};
+    const { renderSidebarNav, syncVisibility, getInitialNavigationId } = window.AreaFiliadoNavigation || {};
     const { inicializarHome } = window.Home || {};
     const { carregarMeusDados } = window.MeusDados || {};
     const { inicializarFiliados, abrirNovoFiliado } = window.FiliadosAdmin || {};
@@ -61,6 +61,7 @@
     }
 
     let userInfo = obterUserInfoFresco();
+    let perfilConfirmado = false;
     let perfil = (userInfo.perfil_acesso || userInfo.perfil || "FILIADO").toUpperCase();
     const informeRefPath = (() => {
       const match = window.location.pathname.match(/^\/area-filiado\/informes\/([^/]+)$/);
@@ -153,7 +154,9 @@
           if (CMSAdmin && CMSAdmin.init) CMSAdmin.init(perfil);
           else if (inicializarNoticias) inicializarNoticias(perfil);
         }
-        else if (abaAlvo === "sec-cms" && CMSAdmin && CMSAdmin.init) CMSAdmin.init(perfil);
+        else if (abaAlvo === "sec-cms" && CMSAdmin && CMSAdmin.init) {
+          if (hasPerm('EDIT_CONTENT')) await CMSAdmin.init(perfil, userInfoAtu);
+        }
         else if (abaAlvo === "sec-repasse" && inicializarRepasse) inicializarRepasse(perfil);
         else if (abaAlvo === "sec-notificacoes") {
           if (!hasPerm('PUSH_GERENCIAR')) {
@@ -178,6 +181,19 @@
             window.Seguranca.renderizarSeguranca(info, carregarMeusDados);
           }
         }
+      }, {
+        canNavigate(btn, alvo) {
+          const info = obterUserInfoFresco();
+          const currentProfile = (info.perfil_acesso || info.perfil || '').toUpperCase();
+          if (currentProfile === 'COMUNICADOR' && btn.style.display === 'none') return false;
+          const perms = Array.isArray(info.permissions) ? info.permissions : [];
+          if (alvo === 'sec-cms' && !perms.includes('*') && !perms.includes('EDIT_CONTENT')) return false;
+          if (document.querySelector('.af-section.active')?.id === 'sec-cms' && CMSAdmin?.page === 'convenios') {
+            if (!window.CMSConveniosAdmin?.canLeave()) return false;
+            window.CMSConveniosAdmin.dirty = false;
+          }
+          return true;
+        },
       });
     }
 
@@ -203,6 +219,7 @@
 
         if (dadosFrescos && dadosFrescos.perfil_acesso) {
           const perfilReal = dadosFrescos.perfil_acesso.toUpperCase();
+          perfilConfirmado = true;
 
           const infoAntigaStr = JSON.stringify(userInfo);
           const infoNovaStr = JSON.stringify(dadosFrescos);
@@ -234,14 +251,14 @@
         }
       }
 
-      if (informeRefPath) {
+      if (informeRefPath && perfil !== "COMUNICADOR") {
         const btnInformes = document.getElementById("nav-informes") || document.getElementById("nav-informes-admin");
         if (btnInformes) {
           btnInformes.click();
         }
       }
 
-      if (aniversarioRefPath) {
+      if (aniversarioRefPath && perfil !== "COMUNICADOR") {
         const btnAniversarios = document.getElementById("nav-aniversarios");
         if (btnAniversarios) {
           btnAniversarios.click();
@@ -267,12 +284,22 @@
 
       // Inicializa Home se for a aba ativa
       const abaAtiva = document.querySelector(".af-section.active");
-      if (abaAtiva && abaAtiva.id === "sec-home" && inicializarHome) {
+      if (perfil !== "COMUNICADOR" && abaAtiva && abaAtiva.id === "sec-home" && inicializarHome) {
         inicializarHome(perfil);
       }
 
     } catch (err) {
       console.error("Falha na sincronização inicial:", err);
+    }
+
+    // A entrada editorial é decidida após confirmar o perfil na API.
+    if (perfil === 'COMUNICADOR') {
+      const initialId = perfilConfirmado
+        ? getInitialNavigationId?.(obterUserInfoFresco(), { informeRefPath })
+        : 'nav-meus-dados';
+      const btn = document.getElementById(initialId || 'nav-meus-dados');
+      if (btn && btn.style.display !== 'none') btn.click();
+      return;
     }
 
     // 5. Aciona a aba inicial se não for Meus Dados e não for Home

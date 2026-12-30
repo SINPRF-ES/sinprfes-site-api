@@ -32,7 +32,7 @@
     { id: 'nav-consulta-processual', target: 'sec-consulta-processual', label: 'Consulta Processual', icon: '⚖️', order: 160, section: 'gestao', visible: ({ isComunicador }) => !isComunicador },
     { id: 'nav-notificacoes', target: 'sec-notificacoes', label: 'Notificações', icon: '📢', order: 170, section: 'gestao', visible: ({ hasPerm }) => hasPerm('PUSH_GERENCIAR') },
     { id: 'nav-novo-filiado', target: null, label: 'Novo Filiado', icon: '➕', order: 180, section: 'gestao', controls: 'sec-filiados', visible: ({ isComunicador, hasPerm }) => !isComunicador && hasPerm('CREATE_FILIADO') },
-    { id: 'nav-cms', target: 'sec-cms', label: 'Site (CMS)', icon: '🌐', order: 190, section: 'gestao', visible: ({ hasPerm }) => hasPerm('EDIT_CONTENT') },
+    { id: 'nav-cms', target: 'sec-cms', label: 'Central de Comunicação', icon: '🌐', order: 12, section: 'principal', visible: ({ hasPerm }) => hasPerm('EDIT_CONTENT') },
     { id: 'nav-diagnostico', target: 'sec-diagnostico', label: 'Diagnóstico', icon: '🛠️', order: 200, section: 'gestao', visible: ({ hasPerm }) => hasPerm('PUSH_GERENCIAR') },
   ];
 
@@ -43,11 +43,24 @@
     return { perfil, isComunicador: perfil === 'COMUNICADOR', hasPerm };
   }
 
+  const COMMUNICATOR_ITEMS = new Set(['nav-cms', 'nav-informes', 'nav-meus-dados', 'nav-seguranca']);
+
   function getVisibleNavigationItems(info = {}) {
     const context = buildContext(info);
     return NAVIGATION_ITEMS
+      .filter((item) => !context.isComunicador || COMMUNICATOR_ITEMS.has(item.id))
+      .filter((item) => !context.isComunicador || item.id !== 'nav-informes' || context.hasPerm('NOTICIAS_GERENCIAR'))
       .filter((item) => (typeof item.visible === 'function' ? item.visible(context) : true))
       .sort((a, b) => a.order - b.order);
+  }
+
+  function getInitialNavigationId(info = {}, { informeRefPath = null } = {}) {
+    const context = buildContext(info);
+    if (!context.isComunicador) return null;
+    const ids = new Set(getVisibleNavigationItems(info).map(item => item.id));
+    if (informeRefPath && ids.has('nav-informes')) return 'nav-informes';
+    if (ids.has('nav-cms')) return 'nav-cms';
+    return 'nav-meus-dados';
   }
 
   function renderSidebarNav(container) {
@@ -85,11 +98,18 @@
   }
 
   function syncVisibility(info = {}) {
+    const context = buildContext(info);
     const visible = new Set(getVisibleNavigationItems(info).map((item) => item.id));
     NAVIGATION_ITEMS.forEach((item) => {
       const el = document.getElementById(item.id);
       if (!el) return;
       el.style.display = visible.has(item.id) ? 'flex' : 'none';
+      if (item.id === 'nav-meus-dados' || item.id === 'nav-informes') {
+        const label = context.isComunicador
+          ? (item.id === 'nav-meus-dados' ? 'Minha conta' : 'Informes internos')
+          : item.label;
+        el.innerHTML = `<span aria-hidden="true">${item.icon}</span> ${label}`;
+      }
     });
 
     const sectionEls = document.querySelectorAll('.af-nav-section');
@@ -97,10 +117,14 @@
       const hasVisibleButtons = Array.from(sectionEl.querySelectorAll('.af-nav-item'))
         .some((btn) => btn.style.display !== 'none');
       sectionEl.style.display = hasVisibleButtons ? 'block' : 'none';
+      if (sectionEl.dataset.section === 'principal') {
+        const title = sectionEl.querySelector('.af-nav-section-title');
+        if (title) title.textContent = context.isComunicador ? 'Comunicação e conta' : '🏠 Área do Filiado';
+      }
     });
   }
 
-  const api = { NAVIGATION_ITEMS, getVisibleNavigationItems, renderSidebarNav, syncVisibility };
+  const api = { NAVIGATION_ITEMS, getVisibleNavigationItems, getInitialNavigationId, renderSidebarNav, syncVisibility };
   global.AreaFiliadoNavigation = api;
 
   if (typeof module !== 'undefined' && module.exports) {

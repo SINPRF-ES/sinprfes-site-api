@@ -1,68 +1,136 @@
 (function (global) {
   if (global.CMSAdmin) return;
 
-  const CMSAdmin = {
-    page: 'home',
+  function editorialCapabilities(info = {}) {
+    const perms = Array.isArray(info.permissions) ? info.permissions : [];
+    return {
+      content: perms.includes('*') || perms.includes('EDIT_CONTENT'),
+      news: perms.includes('*') || perms.includes('NOTICIAS_GERENCIAR'),
+    };
+  }
 
-    async init(perfil) {
+  const CMSAdmin = {
+    page: 'dashboard',
+    capabilities: { content: false, news: false },
+
+    async init(perfil, info = global.Utils?.obterUserInfo() || {}) {
       const container = document.getElementById('sec-cms');
       if (!container) return;
-
+      this.capabilities = editorialCapabilities(info);
+      if (!this.capabilities.content) {
+        container.textContent = 'Você não tem permissão para acessar a Central de Comunicação.';
+        return;
+      }
+      this.page = 'dashboard';
       container.innerHTML = `
         <div class="ui-card">
           <div class="af-standard-header">
-            <h2>🌐 Gerenciar Conteúdo do Site</h2>
-            <p class="section-subtitle">Central única do CMS: edite a notícia atual do site e também os convênios, sem módulos duplicados.</p>
+            <h2>Central de Comunicação</h2>
+            <p class="section-subtitle">Gerencie os conteúdos do SINPRF-ES em um só lugar.</p>
           </div>
-
-          <div class="field-row" style="justify-content:center; gap:10px; margin: 0 auto 20px;">
-            <button type="button" id="cms-page-home" class="ui-button ${this.page === 'home' ? 'ui-button-secondary' : 'ui-button-outline'}">Editar Notícias</button>
-            <button type="button" id="cms-page-convenios" class="ui-button ${this.page === 'convenios' ? 'ui-button-secondary' : 'ui-button-outline'}">Editar Convênios</button>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px;" aria-label="Navegação editorial">
+            <button type="button" id="cms-page-dashboard" class="ui-button ui-button-secondary">Visão geral</button>
+            ${this.capabilities.news ? '<button type="button" id="cms-page-home" class="ui-button ui-button-outline">Notícias</button>' : ''}
+            <button type="button" id="cms-page-convenios" class="ui-button ui-button-outline">Convênios</button>
+            ${this.capabilities.news ? '<button type="button" id="cms-open-informes" class="ui-button ui-button-outline">Informes internos</button>' : ''}
+            <button type="button" id="cms-page-media" class="ui-button ui-button-outline">Mídias</button>
           </div>
-
-          <div id="cms-home-admin" style="display:${this.page === 'home' ? 'block' : 'none'};"></div>
-          <div id="cms-convenios-admin" style="display:${this.page === 'convenios' ? 'block' : 'none'};"></div>
+          <div id="cms-dashboard-admin"></div>
+          <div id="cms-home-admin" hidden></div>
+          <div id="cms-convenios-admin" hidden></div>
+          <div id="cms-media-admin" hidden></div>
         </div>
       `;
+      for (const page of ['dashboard', 'home', 'convenios', 'media']) {
+        const btn = document.getElementById('cms-page-' + page);
+        if (btn) btn.onclick = () => this.showPage(page, perfil);
+      }
+      const informes = document.getElementById('cms-open-informes');
+      if (informes) informes.onclick = () => this.openNavigation('nav-informes');
+      await this.showPage('dashboard', perfil);
+    },
 
-      document.getElementById('cms-page-home').onclick = () => this.showPage('home', perfil);
-      document.getElementById('cms-page-convenios').onclick = () => this.showPage('convenios', perfil);
+    openNavigation(id) {
+      const btn = document.getElementById(id);
+      if (btn && btn.style.display !== 'none') btn.click();
+    },
 
-      await this.showPage(this.page, perfil);
+    renderDashboard(perfil, mediaOnly = false) {
+      const panel = document.getElementById(mediaOnly ? 'cms-media-admin' : 'cms-dashboard-admin');
+      if (!panel) return;
+      const cards = [];
+      if (this.capabilities.news) {
+        cards.push({ title: mediaOnly ? 'Imagens e vídeos de notícias' : 'Notícias do site', note: mediaOnly ? 'Abra a notícia que deseja editar para gerenciar sua mídia.' : 'Crie e edite notícias destinadas ao site público.', icon: '📰', action: () => this.showPage('home', perfil) });
+        cards.push({ title: mediaOnly ? 'Mídias de informes' : 'Informes internos', note: mediaOnly ? 'Abra o informe para incluir imagens e vídeos.' : 'Comunicados destinados aos filiados.', icon: '📢', action: () => this.openNavigation('nav-informes') });
+      }
+      cards.push({ title: mediaOnly ? 'Imagens de convênios' : 'Convênios', note: mediaOnly ? 'Envie a imagem ou vídeo diretamente na edição do convênio.' : 'Cadastre, publique e atualize cada parceria individualmente.', icon: '🤝', action: () => this.showPage('convenios', perfil) });
+      if (!mediaOnly) {
+        cards.push({ title: 'Mídias', note: 'Escolha onde deseja incluir ou alterar imagens e vídeos.', icon: '🖼️', action: () => this.showPage('media', perfil) });
+        cards.push({ title: 'Minha conta', note: 'Consulte e atualize seus dados pessoais.', icon: '👤', action: () => this.openNavigation('nav-meus-dados') });
+        cards.push({ title: 'Segurança da conta', note: 'Gerencie a proteção do seu acesso.', icon: '🔒', action: () => this.openNavigation('nav-seguranca') });
+      }
+      panel.replaceChildren();
+      if (mediaOnly) {
+        const note = document.createElement('p');
+        note.textContent = 'As mídias são vinculadas ao conteúdo de origem. Escolha o tipo de conteúdo para editar seus arquivos.';
+        panel.appendChild(note);
+      }
+      const grid = document.createElement('div');
+      grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:16px;';
+      cards.forEach(card => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ui-button ui-button-outline';
+        button.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:10px;text-align:left;white-space:normal;min-height:140px;padding:20px;width:100%;max-width:none;border-radius:12px;';
+        const icon = document.createElement('span'); icon.textContent = card.icon; icon.setAttribute('aria-hidden','true'); icon.style.fontSize = '1.7rem';
+        const title = document.createElement('strong'); title.textContent = card.title; title.style.fontSize = '1.05rem';
+        const desc = document.createElement('span'); desc.textContent = card.note; desc.style.cssText = 'font-weight:normal;line-height:1.45;color:var(--ui-text-muted,#475467);';
+        button.append(icon, title, desc);
+        button.onclick = card.action;
+        grid.appendChild(button);
+      });
+      panel.appendChild(grid);
     },
 
     async showPage(page, perfil) {
-      if (this.page === 'convenios' && !global.CMSConveniosAdmin?.canLeave()) return;
-      this.page = page || 'home';
-      const homeEl = document.getElementById('cms-home-admin');
-      const conveniosEl = document.getElementById('cms-convenios-admin');
-      const btnHome = document.getElementById('cms-page-home');
-      const btnConvenios = document.getElementById('cms-page-convenios');
-      if (!homeEl || !conveniosEl) return;
-
-      homeEl.style.display = this.page === 'home' ? 'block' : 'none';
-      conveniosEl.style.display = this.page === 'convenios' ? 'block' : 'none';
-      if (btnHome) btnHome.className = `ui-button ${this.page === 'home' ? 'ui-button-secondary' : 'ui-button-outline'}`;
-      if (btnConvenios) btnConvenios.className = `ui-button ${this.page === 'convenios' ? 'ui-button-secondary' : 'ui-button-outline'}`;
-
-      if (this.page === 'home') {
+      if (!this.capabilities.content || !['dashboard', 'home', 'convenios', 'media'].includes(page)) return;
+      if (page === 'home' && !this.capabilities.news) return;
+      if (this.page === 'convenios') {
+        if (!global.CMSConveniosAdmin?.canLeave()) return;
+        global.CMSConveniosAdmin.dirty = false;
+      }
+      this.page = page;
+      for (const id of ['dashboard', 'home', 'convenios', 'media']) {
+        const panel = document.getElementById('cms-' + id + '-admin');
+        const btn = document.getElementById('cms-page-' + id);
+        if (panel) panel.hidden = page !== id;
+        if (btn) {
+          btn.className = 'ui-button ' + (page === id ? 'ui-button-secondary' : 'ui-button-outline');
+          btn.setAttribute('aria-pressed', String(page === id));
+        }
+      }
+      if (page === 'dashboard' || page === 'media') {
+        this.renderDashboard(perfil, page === 'media');
+      } else if (page === 'home') {
         await global.NoticiasAdmin?.inicializarNoticias(perfil, {
           containerId: 'cms-home-admin',
           titulo: '📰 Notícias do site',
-          subtitulo: 'Apenas a notícia atual pode ser editada. Arquivadas ficam imutáveis no acervo e o link amigável aparece após a publicação.',
+          subtitulo: 'Notícias públicas do SINPRF-ES. Apenas a notícia atual pode ser editada.',
           esconderCardExterno: true,
         });
-        return;
+      } else {
+        const conveniosEl = document.getElementById('cms-convenios-admin');
+        if (!conveniosEl) return;
+        conveniosEl.innerHTML = `
+          <div style="display:flex; flex-direction:column; gap:16px;">
+            <p style="margin:0; color:#475467;">Gerencie cada convênio individualmente. Somente a ação de publicação o torna visível no site.</p>
+            <div id="cms-blocks-admin" style="display:flex; flex-direction:column; gap:20px;"><p>Carregando convênios...</p></div>
+          </div>
+        `;
+        await global.CMSConveniosAdmin?.loadBlocks('convenios');
       }
-
-      conveniosEl.innerHTML = `
-        <div style="display:flex; flex-direction:column; gap:16px;">
-          <p style="margin:0; color:#475467;">Gerencie cada convênio individualmente. Somente a ação de publicação o torna visível no site.</p>
-          <div id="cms-blocks-admin" style="display:flex; flex-direction:column; gap:20px;"><p>Carregando convênios...</p></div>
-        </div>
-      `;
-      await global.CMSConveniosAdmin?.loadBlocks('convenios');
     },
+    editorialCapabilities,
   };
 
   global.CMSAdmin = CMSAdmin;

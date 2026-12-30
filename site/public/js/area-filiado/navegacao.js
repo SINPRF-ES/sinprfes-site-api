@@ -42,7 +42,7 @@
     setOpen(false);
   }
 
-  function configurarNavegacao(callbackMudanca) {
+  function configurarNavegacao(callbackMudanca, { canNavigate } = {}) {
     const navButtons = document.querySelectorAll(".af-nav-item");
 
     function atualizarTitulo(btn) {
@@ -67,6 +67,7 @@
     navButtons.forEach(btn => {
       btn.addEventListener("click", () => {
         const alvo = btn.dataset.target;
+        if (canNavigate && !canNavigate(btn, alvo)) return;
 
         navButtons.forEach(b => {
           b.classList.remove("active");
