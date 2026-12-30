@@ -1,0 +1,36 @@
+name: CMS R3 - PostgreSQL synthetic migration
+on:
+  push:
+    branches:
+      - test/sinprf-cms-ux-001-r3-postgres
+    paths:
+      - '.github/workflows/cms-r3-postgres-lab.yml'
+permissions:
+  contents: read
+jobs:
+  postgres-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7c5268087c8f2e002ab70b5170d1df780417d8ac
+          persist-credentials: false
+      - name: Test exact candidate in disposable PostgreSQL 17
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "7c5268087c8f2e002ab70b5170d1df780417d8ac"
+          docker pull postgres:17
+          name="cms-r3-synthetic-${GITHUB_RUN_ID}"
+          docker run --rm -d --network none --name "$name" -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17
+          trap 'docker stop "$name" >/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
+            sleep 1
+          done
+          docker exec "$name" pg_isready -h 127.0.0.1 -U postgres
+          docker cp backend/scripts/migration_cms_ux_r3.sql "$name:/tmp/migration_cms_ux_r3.sql"
+          docker cp backend/scripts/test_cms_ux_r3_migration.sql "$name:/tmp/test_cms_ux_r3_migration.sql"
+          docker exec "$name" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres -f /tmp/test_cms_ux_r3_migration.sql
+          echo POSTGRES_LAB=PASS
