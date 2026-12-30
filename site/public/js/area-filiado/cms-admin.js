@@ -95,6 +95,7 @@
     async showPage(page, perfil) {
       if (!this.capabilities.content || !['dashboard', 'home', 'convenios', 'media'].includes(page)) return;
       if (page === 'home' && !this.capabilities.news) return;
+      if (this.page === 'home' && page !== 'home' && global.EditorialR3 && !global.EditorialR3.canLeave()) return;
       if (this.page === 'convenios') {
         if (!global.CMSConveniosAdmin?.canLeave()) return;
         global.CMSConveniosAdmin.dirty = false;
@@ -115,7 +116,7 @@
         await global.NoticiasAdmin?.inicializarNoticias(perfil, {
           containerId: 'cms-home-admin',
           titulo: '📰 Notícias do site',
-          subtitulo: 'Notícias públicas do SINPRF-ES. Apenas a notícia atual pode ser editada.',
+          subtitulo: 'Notícias públicas do SINPRF-ES. Crie rascunhos e publique quando estiverem prontos.',
           esconderCardExterno: true,
         });
       } else {

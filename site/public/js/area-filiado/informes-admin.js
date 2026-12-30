@@ -44,6 +44,12 @@
     perfilLogado = (perfil || "").toUpperCase();
     const container = document.getElementById("sec-informes") || document.getElementById("sec-informes-admin");
     if (!container) return;
+    const permissions = global.Utils?.obterUserInfo()?.permissions || [];
+    if (global.EditorialR3 && ehGestaoInformes() &&
+        (permissions.includes('*') || permissions.includes('NOTICIAS_GERENCIAR'))) {
+      return global.EditorialR3.mount(container, 'informes');
+    }
+
 
     const ehGestao = ehGestaoInformes();
 

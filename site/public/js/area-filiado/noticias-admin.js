@@ -79,6 +79,12 @@
 
     const container = document.getElementById(containerConfig.containerId);
     if (!container) return;
+    const permissions = global.Utils?.obterUserInfo()?.permissions || [];
+    if (global.EditorialR3 && ehGestaoNoticias() &&
+        (permissions.includes('*') || permissions.includes('NOTICIAS_GERENCIAR'))) {
+      return global.EditorialR3.mount(container, 'noticias');
+    }
+
 
     const ehGestao = ehGestaoNoticias();
     const innerHtml = `

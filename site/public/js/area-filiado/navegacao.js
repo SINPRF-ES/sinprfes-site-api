@@ -68,6 +68,7 @@
       btn.addEventListener("click", () => {
         const alvo = btn.dataset.target;
         if (canNavigate && !canNavigate(btn, alvo)) return;
+        if (global.EditorialR3 && !global.EditorialR3.canLeave()) return;
 
         navButtons.forEach(b => {
           b.classList.remove("active");

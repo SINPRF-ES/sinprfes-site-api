@@ -40,7 +40,6 @@ describe('Informes Editorial Functional Tests (Mocked)', () => {
 
     txClient.query
       .mockResolvedValueOnce({ rows: [] }) // BEGIN
-      .mockResolvedValueOnce({ rows: [] }) // SELECT FOR UPDATE (atuais)
       .mockResolvedValueOnce({ rows: [{ id: VALID_UUID, titulo: 'TEST_I1', status_editorial: 'ATUAL', is_editable: true }] }) // Insert
       .mockResolvedValueOnce({ rows: [] }); // COMMIT
 
@@ -61,6 +60,8 @@ describe('Informes Editorial Functional Tests (Mocked)', () => {
 
     txClient.query
       .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // lock editorial
+      .mockResolvedValueOnce({ rows: [{ status: 'RASCUNHO', status_editorial: 'ATUAL', is_editable: true }] }) // target locked
       .mockResolvedValueOnce({ rows: [{ id: 'OLD_ID' }] }) // SELECT FOR UPDATE (atuais)
       .mockResolvedValueOnce({ rows: [] }) // archive previous current
       .mockResolvedValueOnce({ rows: [{ id: VALID_UUID, titulo: 'TEST_I2', status_editorial: 'ATUAL', is_editable: true }] }) // Update new current
@@ -83,7 +84,7 @@ describe('Informes Editorial Functional Tests (Mocked)', () => {
 
     mClient.query
       .mockResolvedValueOnce({ rows: [] }) // BEGIN
-      .mockResolvedValueOnce({ rows: [{ id: VALID_UUID, status_editorial: 'ATUAL' }] }) // SELECT FOR UPDATE
+      .mockResolvedValueOnce({ rows: [{ id: VALID_UUID, status: 'PUBLICADA', status_editorial: 'ATUAL' }] }) // SELECT FOR UPDATE
       .mockResolvedValueOnce({ rows: [] }) // UPDATE
       .mockResolvedValueOnce({ rows: [] }); // COMMIT
 

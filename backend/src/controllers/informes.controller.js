@@ -362,26 +362,6 @@ exports.criar = async (req, res) => {
     try {
       await client.query("BEGIN");
 
-      // Rotação Editorial: Arquiva o atual antes de criar novo
-      const { rows: atuais } = await client.query(
-        `SELECT id FROM informes WHERE status_editorial = 'ATUAL' FOR UPDATE`
-      );
-
-      if (atuais.length > 0) {
-        const idsToArchive = atuais.map(r => r.id);
-        await client.query(
-          `UPDATE informes
-           SET status_editorial = 'ARQUIVADA',
-               is_editable = false,
-               archived_at = NOW(),
-               status = 'PUBLICADA',
-               published_at = COALESCE(published_at, NOW()),
-               sort_date = COALESCE(sort_date, published_at, created_at)
-           WHERE id = ANY($1)`,
-          [idsToArchive]
-        );
-      }
-
       const { rows: createdRows } = await client.query(
         `INSERT INTO informes (titulo, subtitulo, conteudo, status, autor_id, capa_url, destaque, data_informe, status_editorial, is_editable, sort_date)
          VALUES ($1, $2, $3, 'RASCUNHO', $4, $5, $6, COALESCE($7, NOW()), 'ATUAL', true, COALESCE($7, NOW()))
@@ -422,7 +402,7 @@ exports.atualizar = async (req, res) => {
     const dataInformeCanonico = toDateOnlyTimestamp(data_informe);
 
     const { rows: estadoRows } = await pool.query(
-      "SELECT status_editorial, is_editable FROM informes WHERE id = $1",
+      "SELECT status, status_editorial, is_editable FROM informes WHERE id = $1",
       [id]
     );
 
@@ -435,6 +415,13 @@ exports.atualizar = async (req, res) => {
       return res.status(409).json({ success: false, message: "Este informe está arquivado e não pode mais ser editado.", code: "ARCHIVED_NEWS_IMMUTABLE", requestId });
     }
 
+    if (req.body.status !== undefined && req.body.status !== informeAlvo.status) {
+      return res.status(400).json({ success: false, message: "Use a ação específica de publicação.", requestId });
+    }
+    const expectedStatus = req.body.expected_status || informeAlvo.status;
+    if (!["RASCUNHO", "PUBLICADA"].includes(expectedStatus)) {
+      return res.status(409).json({ success: false, message: "Estado editorial inválido.", requestId });
+    }
     const { rows } = await pool.query(
       `UPDATE informes
        SET titulo = COALESCE($1, titulo),
@@ -444,9 +431,9 @@ exports.atualizar = async (req, res) => {
            destaque = COALESCE($5, destaque),
            data_informe = COALESCE($6, data_informe),
            sort_date = COALESCE($6, sort_date)
-       WHERE id = $7
+       WHERE id = $7 AND status = $8 AND status_editorial = 'ATUAL' AND is_editable = true
        RETURNING *`,
-      [titulo, subtitulo, conteudo, capa_url, destaque, dataInformeCanonico, id]
+      [titulo, subtitulo, conteudo, capa_url, destaque, dataInformeCanonico, id, expectedStatus]
     );
 
     if (rows.length === 0) {
@@ -473,28 +460,24 @@ exports.publicar = async (req, res) => {
   const profile = req.user?.perfil_acesso;
 
   try {
-    const { rows: estadoRows } = await pool.query(
-      "SELECT status_editorial, is_editable FROM informes WHERE id = $1",
-      [id]
-    );
-
-    if (estadoRows.length === 0) {
-      return res.status(404).json({ success: false, message: "Informe não encontrado.", requestId });
-    }
-
-    if (estadoRows[0].status_editorial === "ARQUIVADA" || estadoRows[0].is_editable === false) {
-      return res.status(409).json({ success: false, message: "Informe arquivado não pode ser publicado novamente.", requestId });
-    }
-
     const client = await pool.connect();
     let publishRows;
 
     try {
       await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('cms-publish-informes'))");
+      const { rows: target } = await client.query(
+        "SELECT status, status_editorial, is_editable FROM informes WHERE id = $1 FOR UPDATE", [id]
+      );
+      if (!target.length || target[0].status_editorial !== "ATUAL" || target[0].is_editable !== true || target[0].status !== "RASCUNHO") {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ success: false, message: "Somente um rascunho editável pode ser publicado.", requestId });
+      }
+
 
       const { rows: atuais } = await client.query(
         `SELECT id FROM informes
-         WHERE status_editorial = 'ATUAL'
+         WHERE status_editorial = 'ATUAL' AND status = 'PUBLICADA'
            AND id <> $1
          FOR UPDATE`,
         [id]
@@ -507,8 +490,6 @@ exports.publicar = async (req, res) => {
            SET status_editorial = 'ARQUIVADA',
                is_editable = false,
                archived_at = NOW(),
-               status = 'PUBLICADA',
-               published_at = COALESCE(published_at, NOW()),
                sort_date = COALESCE(sort_date, published_at, created_at)
            WHERE id = ANY($1)`,
           [idsToArchive]
@@ -569,7 +550,7 @@ exports.arquivar = async (req, res) => {
     await client.query("BEGIN");
 
     const { rows } = await client.query(
-      `SELECT id, status_editorial FROM informes WHERE id = $1 FOR UPDATE`,
+      `SELECT id, status, status_editorial FROM informes WHERE id = $1 FOR UPDATE`,
       [id]
     );
 
@@ -580,7 +561,7 @@ exports.arquivar = async (req, res) => {
 
     const informe = rows[0];
 
-    if (informe.status_editorial === "ARQUIVADA") {
+    if (informe.status_editorial === "ARQUIVADA" || informe.status !== "PUBLICADA") {
       await client.query("ROLLBACK");
       return res.status(409).json({ success: false, message: "O informe já está arquivado.", requestId });
     }
@@ -590,8 +571,6 @@ exports.arquivar = async (req, res) => {
        SET status_editorial = 'ARQUIVADA',
            is_editable = false,
            archived_at = NOW(),
-           status = 'PUBLICADA',
-           published_at = COALESCE(published_at, NOW()),
            sort_date = COALESCE(sort_date, published_at, created_at)
        WHERE id = $1`,
       [id]
@@ -631,7 +610,7 @@ exports.excluir = async (req, res) => {
       return res.status(409).json({ success: false, message: "Informe arquivado não pode ser excluído.", code: "ARCHIVED_NEWS_IMMUTABLE", requestId });
     }
 
-    const { rowCount } = await pool.query("DELETE FROM informes WHERE id = $1", [id]);
+    const { rowCount } = await pool.query("DELETE FROM informes WHERE id = $1 AND status = 'RASCUNHO' AND status_editorial = 'ATUAL'", [id]);
 
     if (rowCount === 0) {
       return res.status(404).json({ success: false, message: "Informe não encontrado.", requestId });
