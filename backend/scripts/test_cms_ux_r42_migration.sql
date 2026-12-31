@@ -224,7 +224,7 @@ END $$;
 
 -- Test cascade on the other table as well, with an existing multi-revision draft.
 DELETE FROM informes WHERE id = '00000000-0000-4000-8000-000000000202' AND status = 'RASCUNHO' AND status_editorial = 'ATUAL';
-DO $
+DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM informes WHERE id = '00000000-0000-4000-8000-000000000202')
      OR EXISTS (SELECT 1 FROM informes_revisoes WHERE informe_id = '00000000-0000-4000-8000-000000000202') THEN
@@ -234,6 +234,6 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM noticias_revisoes WHERE noticia_id = '00000000-0000-4000-8000-000000000102') THEN
     RAISE EXCEPTION 'Cascade deleted an unrelated revision';
   END IF;
-END $;
+END $$;
 
 SELECT 'POSTGRES_R42_MIGRATION_SYNTHETIC=PASS';
