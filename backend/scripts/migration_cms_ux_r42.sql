@@ -71,13 +71,17 @@ BEGIN
   END IF;
 
   IF TG_OP = 'DELETE' THEN
-    IF TG_TABLE_NAME = 'noticias_revisoes'
-       AND EXISTS (SELECT 1 FROM noticias WHERE id = OLD.noticia_id) THEN
-      RAISE EXCEPTION 'Revisões editoriais não podem ser excluídas diretamente.';
-    END IF;
-    IF TG_TABLE_NAME = 'informes_revisoes'
-       AND EXISTS (SELECT 1 FROM informes WHERE id = OLD.informe_id) THEN
-      RAISE EXCEPTION 'Revisões editoriais não podem ser excluídas diretamente.';
+    -- OLD has a different record type for each table: branch BEFORE accessing its fields.
+    IF TG_TABLE_NAME = 'noticias_revisoes' THEN
+      IF EXISTS (SELECT 1 FROM noticias WHERE id = OLD.noticia_id) THEN
+        RAISE EXCEPTION 'Revisões editoriais não podem ser excluídas diretamente.';
+      END IF;
+    ELSIF TG_TABLE_NAME = 'informes_revisoes' THEN
+      IF EXISTS (SELECT 1 FROM informes WHERE id = OLD.informe_id) THEN
+        RAISE EXCEPTION 'Revisões editoriais não podem ser excluídas diretamente.';
+      END IF;
+    ELSE
+      RAISE EXCEPTION 'Tabela de revisões editorial inesperada: %', TG_TABLE_NAME;
     END IF;
     RETURN OLD;
   END IF;
