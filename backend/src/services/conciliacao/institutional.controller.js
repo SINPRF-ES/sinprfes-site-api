@@ -11,6 +11,7 @@ const {
 const INPUT_ERRORS = new Set([
   "DOCUMENT_COUNT_INVALID",
   "DOCUMENT_DUPLICATE",
+  "D8_SEMANTIC_EQUIVALENCE_REVIEW",
   "DOCUMENT_REQUIRED",
   "DOCUMENT_MODEL_INVALID",
   "DOCUMENT_COMPETENCE_MISMATCH",
@@ -31,6 +32,12 @@ const INPUT_ERRORS = new Set([
   "D8_INVALID_AMOUNT"
 ]);
 
+function parseCompetence(value) {
+  if (typeof value !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value))
+    throw Error("D8_COMPETENCIA_INVALIDA");
+  return value.slice(5) + "/" + value.slice(0, 4);
+}
+
 function createSimulationHandler(
   db,
   processor = processUploads
@@ -42,7 +49,8 @@ function createSimulationHandler(
       const result = await processor(
         db,
         req.files,
-        { includeReviewContext: true }
+        { includeReviewContext: true,
+          ...(req.query?.competencia ? { competence: parseCompetence(req.query.competencia) } : {}) }
       );
 
       return res.json({
@@ -50,7 +58,8 @@ function createSimulationHandler(
         data: buildInstitutionalResponse(result)
       });
     } catch (error) {
-      const code = INPUT_ERRORS.has(error?.message)
+      const nativeCode = /^D8_(?:ARQUIVO_VAZIO|LIMITE_EXCEDIDO|CODIFICACAO_INVALIDA|TERMINADOR_INVALIDO|COMPETENCIA_INVALIDA|LEIAUTE_INVALIDO|LARGURA_INVALIDA|CAMPO_INVALIDO_[a-z]+|NOME_VAZIO|UF_INVALIDA|TOTAL_FORA_DO_LIMITE)$/.test(error?.code || error?.message || "");
+      const code = nativeCode ? (error.code || error.message) : INPUT_ERRORS.has(error?.message)
         ? error.message
         : "INSTITUTIONAL_SIMULATION_FAILED";
 
@@ -61,6 +70,7 @@ function createSimulationHandler(
       ).json({
         success: false,
         code,
+        ...(nativeCode && Number.isInteger(error.line) ? { line: error.line } : {}),
         message:
           "Nao foi possivel concluir a conciliacao."
       });

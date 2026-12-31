@@ -1,4 +1,6 @@
 'use strict';
+const {recordD8}=require('./d8.provenance');
+const d8Review=require('./d8.operational.review');
 const {mapUnit}=require('./preview');
 const {buildInstitutionalResponse}=require('./institutional.response');
 const {interval,observations,reason}=require('./evidence006');
@@ -35,11 +37,18 @@ async function register(pool,result,month,actor,date=null){
  return tx(pool,async c=>{
   // Serialize operational writes/imports, including evidence conflicts.
   await c.query('SELECT pg_advisory_xact_lock(606006)');
+  let d8ReviewPairs=0;
   for(const [k,model] of docs){const sha=result.documents[k].sha256;if(!HASH.test(sha??''))throw Error('INVALID_HASH');
-   await c.query('INSERT INTO conciliacao006_documentos(sha256,modelo,competencia,recebido_por,referencia_inicio,referencia_fim) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING',[sha,model,month,actor,ref.from,ref.to]);
+   const docRef=model==='SIGA'?ref:interval(month);
+   await c.query('INSERT INTO conciliacao006_documentos(sha256,modelo,competencia,recebido_por,referencia_inicio,referencia_fim) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING',[sha,model,month,actor,docRef.from,docRef.to]);
    const {rows:[d]}=await c.query('SELECT modelo,competencia,referencia_inicio::text AS ref_inicio,referencia_fim::text AS ref_fim FROM conciliacao006_documentos WHERE sha256=$1',[sha]);
-   if(d.modelo!==model||d.competencia!==month||d.ref_inicio!==ref.from||d.ref_fim!==ref.to)throw Error('DOCUMENT_METADATA_CONFLICT');
+   if(!d||d.modelo!==model||d.competencia!==month||(model==='SIGA'&&(d.ref_inicio!==ref.from||d.ref_fim!==ref.to)))throw Error('DOCUMENT_METADATA_CONFLICT');
+   if(model!=='SIGA')d8ReviewPairs+=await recordD8(c,result.documents[k],model,month);
   }
+  // Commit the physical documents and review pairs, but never use an unselected D8
+  // to create operational evidence or pending corrections in this batch.
+  const d8Reviews=await d8Review.checkUploaded(c,docs,result,month);
+  if(d8Reviews.length)return {created:0,preview:null,d8ReviewPairs,d8Status:'D8_REVIEW_BLOCKED',d8Reviews};
   const obs=observations(result);
   for(const o of obs){
    await c.query(`INSERT INTO conciliacao006_evidencias(documento,filiado_id,campo,valor,evidencia) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,[o.sha,o.id,o.campo,o.valor,JSON.stringify(o.evidencia)]);
@@ -56,7 +65,7 @@ async function register(pool,result,month,actor,date=null){
    await c.query(`INSERT INTO conciliacao006_bloqueios(pendencia_id,documento,motivo) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`,[p.id,p.obs_documento,why]);
    await c.query(`UPDATE conciliacao006_pendencias SET conflito=true,motivo_revisao=$2 WHERE id=$1`,[p.id,why]);
   }
-  return {created,preview};
+  return {created,preview,d8ReviewPairs,d8Status:'READY'};
  });
 }
 async function apply(pool,id,actor){if(!idOk(id)||!idOk(actor))throw Error('INVALID_CONTEXT');return tx(pool,async c=>{
@@ -73,4 +82,19 @@ async function apply(pool,id,actor){if(!idOk(id)||!idOk(actor))throw Error('INVA
  const closed=await c.query(`UPDATE conciliacao006_pendencias SET estado='CLOSED',encerrado_em=now() WHERE id=$1 AND estado='OPEN'`,[id]);if(closed.rowCount!==1)throw Error('CLOSE_FAILED');return {id,status:'CLOSED'};
  });}
 async function list(pool){return (await pool.query(`SELECT p.*,f.nome,d.competencia,h.autor_id,h.aplicado_em FROM conciliacao006_pendencias p JOIN filiados f ON f.id=p.filiado_id JOIN conciliacao006_documentos d ON d.sha256=p.documento LEFT JOIN conciliacao006_historico h ON h.pendencia_id=p.id ORDER BY p.id DESC LIMIT 500`)).rows;}
-module.exports={candidates,register,apply,list};
+async function listD8Reviews(pool,month){
+ if(!d8Review.validMonth(month))throw Error('INVALID_CONTEXT');
+ return tx(pool,async c=>{
+  await c.query('SELECT pg_advisory_xact_lock(606006)');
+  const out=[];
+  for(const model of d8Review.MODELS)out.push(await d8Review.slot(c,model,month));
+  return out;
+ });
+}
+async function decideD8(pool,model,month,actor,input){
+ return tx(pool,async c=>{
+  await c.query('SELECT pg_advisory_xact_lock(606006)');
+  return d8Review.select(c,model,month,actor,input);
+ });
+}
+module.exports={candidates,register,apply,list,listD8Reviews,decideD8};

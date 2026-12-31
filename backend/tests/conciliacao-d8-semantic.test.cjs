@@ -1,0 +1,15 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {signature,compare}=require('../src/services/conciliacao/d8.semantic');
+const row={tipo:'SERVIDOR',competence:'12/2026',siape:'0000123',cpf:'00000000001',orgao:'00001',nome:'PESSOA TESTE',centavos:1234};
+const doc=(rows=[row],sha='a',extra={})=>({model:'D8_SERVIDOR',competence:'12/2026',rows,totalCentavos:rows.reduce((s,r)=>s+r.centavos,0),document:{sha256:sha.repeat(64)},...extra});
+test('shared fields across formats',()=>assert.equal(compare(doc(),doc([{...row,orgao:'1',siape:'123',nome:'Pessoa Teste',lotacao:'X'}],'b')),'EQUIVALENT_SHARED_FIELDS_REVIEW'));
+test('exact hash',()=>assert.equal(compare(doc(),doc()),'EXACT_DUPLICATE'));
+test('multiplicity',()=>assert.equal(compare(doc(),doc([row,row],'b')),'DIVERGENT_REVIEW'));
+test('order independent',()=>{const r={...row,centavos:5};assert.deepEqual(signature(doc([row,r])),signature(doc([r,row])));});
+test('different amounts',()=>assert.equal(compare(doc(),doc([{...row,centavos:1235}],'b')),'DIVERGENT_REVIEW'));
+test('different competence',()=>assert.equal(compare(doc(),doc([row],'b',{competence:'11/2026'})),'INDEPENDENT'));
+test('historical incomplete',()=>assert.equal(compare(doc(),doc([],'b')),'REVIEW_REQUIRED'));
+test('pension namespace uncertain',()=>assert.equal(signature(doc([row],'b',{model:'D8_PENSIONISTA'})),null));
+test('total mismatch',()=>assert.equal(signature(doc([row],'a',{totalCentavos:0})),null));
+test('invalid CPF shape',()=>assert.equal(signature(doc([{...row,cpf:'123'}])),null));

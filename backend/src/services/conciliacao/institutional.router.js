@@ -46,7 +46,7 @@ function createConciliacaoRouter({
             success: false,
             code: "DOCUMENT_UPLOAD_INVALID",
             message:
-              "Envie de um a tres documentos PDF."
+              "Envie de um a tres documentos PDF ou D8 nativos."
           });
         }
 

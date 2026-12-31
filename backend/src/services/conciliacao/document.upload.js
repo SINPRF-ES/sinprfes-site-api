@@ -8,10 +8,13 @@ const {
   simulateInstitutional
 } = require("./institutional.simulation");
 
+const { parseNativeD8 } = require("./d8.native.parser");
+const isPdf = buffer => buffer.subarray(0, 5).equals(Buffer.from("%PDF-"));
+
 const MAX_FILE_BYTES = 30 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 90 * 1024 * 1024;
 
-function validateUploads(files) {
+function validateUploads(files, options = {}) {
   if (!Array.isArray(files) ||
       ![1, 2, 3].includes(files.length)) {
     throw Error("DOCUMENT_COUNT_INVALID");
@@ -30,9 +33,12 @@ function validateUploads(files) {
       throw Error("PDF_TOO_LARGE");
     }
 
-    if (buffer.length < 5 ||
-        buffer.subarray(0, 5).toString("ascii") !== "%PDF-") {
-      throw Error("PDF_INVALID_SIGNATURE");
+    if (!isPdf(buffer)) {
+      // Native operational import is allowed only by explicit route capability.
+      if (options.operational === true && options.allowNativeOperational !== true) throw Error("D8_NATIVE_SIMULATION_ONLY");
+      const width = buffer.subarray(0, 154).toString("latin1").split(/\r?\n/)[0].length;
+      if (![149, 152].includes(width)) throw Error("PDF_INVALID_SIGNATURE");
+      parseNativeD8(buffer, options.competence);
     }
 
     total += buffer.length;
@@ -53,7 +59,7 @@ async function processUploads(
   files,
   options = {}
 ) {
-  validateUploads(files);
+  validateUploads(files, options);
 
   const directory = await fs.mkdtemp(
     path.join(os.tmpdir(), "sinprf-conciliacao-")
@@ -65,7 +71,7 @@ async function processUploads(
     for (let i = 0; i < files.length; i++) {
       const filename = path.join(
         directory,
-        "document-" + (i + 1) + ".pdf"
+        "document-" + (i + 1) + (isPdf(files[i].buffer) ? ".pdf" : ".d8")
       );
 
       await fs.writeFile(
@@ -81,6 +87,7 @@ async function processUploads(
       db,
       paths,
       {
+        competence: options.competence,
         includeReviewContext:
           options.includeReviewContext === true
       }

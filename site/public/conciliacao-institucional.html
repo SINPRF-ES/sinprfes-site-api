@@ -146,15 +146,16 @@ small { color: #69798c; }
 <div id="document-drop"
      tabindex="0"
      role="group"
-     aria-label="Recepcao de documentos PDF"
+     aria-label="Recepcao de documentos PDF ou D8 nativos"
      style="padding:20px;border:2px dashed #9aafc5;border-radius:10px;margin:14px 0">
   <label for="documents">
-    Selecione ou arraste de um a tres PDFs
+    Selecione ou arraste de um a tres documentos PDF ou D8 nativos
   </label>
   <input type="file"
          id="documents"
-         accept=".pdf,application/pdf"
          multiple>
+  <label for="native-competence">Competência (obrigatória para D8 nativo)</label>
+  <input type="month" id="native-competence">
   <p id="document-list"></p>
 </div>
 <p id="coverage" class="notice" hidden></p>
@@ -377,7 +378,7 @@ $("run").addEventListener("click",async () => {
   try {
     if (!documentsValid()) {
       $("status").textContent =
-        "Selecione de um a tres PDFs de ate 30 MB cada.";
+        "Selecione de um a tres documentos PDF ou D8 nativos de ate 30 MB cada.";
       return;
     }
 
@@ -388,7 +389,8 @@ $("run").addEventListener("click",async () => {
     }
 
     const data = await institutionalFetch(
-      "/api/filiados/conciliacao/simular",
+      "/api/filiados/conciliacao/simular" + ($("native-competence").value
+        ? "?competencia=" + encodeURIComponent($("native-competence").value) : ""),
       {
         method: "POST",
         body: form
@@ -1092,7 +1094,7 @@ r3Filter.addEventListener("change",renderReview);
 $("run").addEventListener("click",event => {
   if (!documentsValid()) {
     $("status").textContent =
-      "Selecione de um a tres PDFs de ate 30 MB cada.";
+      "Selecione de um a tres documentos PDF ou D8 nativos de ate 30 MB cada.";
 
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -1268,6 +1270,6 @@ $("run").addEventListener("click",() => {
   $("r31-panel").hidden = true;
 });
 </script>
-<script src="/js/conciliacao-operacional006.js?v=r53"></script>
+<script src="/js/conciliacao-operacional006.js?v=d8-r23c"></script>
 </body>
 </html>
