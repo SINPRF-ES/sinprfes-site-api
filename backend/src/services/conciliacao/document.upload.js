@@ -54,11 +54,7 @@ function validateUploads(files, options = {}) {
   };
 }
 
-async function processUploads(
-  db,
-  files,
-  options = {}
-) {
+async function withUploadPaths(files, options, consume) {
   validateUploads(files, options);
 
   const directory = await fs.mkdtemp(
@@ -83,15 +79,18 @@ async function processUploads(
       paths.push(filename);
     }
 
-    const result = await simulateInstitutional(
-      db,
-      paths,
-      {
-        competence: options.competence,
-        includeReviewContext:
-          options.includeReviewContext === true
-      }
-    );
+    return await consume(paths);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+}
+
+async function processUploads(db, files, options = {}) {
+  return withUploadPaths(files, options, async paths => {
+    const result = await simulateInstitutional(db, paths, {
+      competence: options.competence,
+      includeReviewContext: options.includeReviewContext === true
+    });
 
     if (
       result.mode !== "SIMULATION" ||
@@ -104,17 +103,13 @@ async function processUploads(
     }
 
     return result;
-  } finally {
-    await fs.rm(directory, {
-      recursive: true,
-      force: true
-    });
-  }
+  });
 }
 
 module.exports = {
   MAX_FILE_BYTES,
   MAX_TOTAL_BYTES,
   validateUploads,
+  withUploadPaths,
   processUploads
 };

@@ -2,12 +2,16 @@
 (function(){
  const host=document.createElement('section');host.style.cssText='margin:24px auto;padding:20px;max-width:1200px;border:1px solid #bbb;border-radius:8px;background:white;color:#17213c';
  const el=(tag,txt,parent=host)=>{const n=document.createElement(tag);n.textContent=txt;parent.append(n);return n;};
- el('h2','Saneamento cadastral — rotina mensal');
- el('p','Informe a competência dos relatórios. O envio registra pendências, não altera cadastros. Use preferencialmente o D8 original do SIAPEnet quando a importação nativa estiver habilitada; D8 legado e SIGA continuam em PDF.');
- const month=document.createElement('input');month.type='month';month.setAttribute('aria-label','Competência');host.append(month);
- const date=document.createElement('input');date.type='date';date.setAttribute('aria-label','Data de referência documental (opcional)');host.append(date);el('p','Data de referência do relatório SIGA (não a data de envio). Sem dia preciso, será considerado todo o mês.');
- const files=document.createElement('input');files.type='file';files.multiple=true;files.setAttribute('aria-label','Relatórios D8 ou SIGA PDF');host.append(files);
- const send=el('button','Carregar documentos e registrar pendências');send.type='button';const refresh=el('button','Atualizar pendências');refresh.type='button';
+ host.id='central-register';
+ el('h2','Registrar pendências');
+ el('p','Serão utilizados os documentos validados na Central, com nova verificação de integridade no servidor. Nenhuma correção cadastral será aplicada.');
+ const month=document.getElementById('native-competence');
+ const date=document.getElementById('siga-reference');
+ const send=el('button','Registrar pendências dos documentos selecionados');send.type='button';const refresh=el('button','Atualizar pendências');refresh.type='button';
+ let operationalAvailable=false;
+ function sync(){const s=window.OfficialBases.snapshot();send.disabled=!operationalAvailable||s.busy||!s.validated||!s.competence;}
+ window.addEventListener('official-bases-change',sync);
+ sync();
  const status=el('p','');status.setAttribute('role','status');const reviewRows=el('div','');const rows=el('div','');
  const root='/api/filiados/conciliacao/operacional';
  async function api(path,options){const response=await window.parent.Api.apiFetch(root+path,options);const payload=typeof response?.json==='function'?await response.json():response;if(!payload?.success)throw Error((payload?.code||'Falha na operação')+(Number.isInteger(payload?.line)?' — linha '+payload.line:''));return payload.data;}
@@ -58,7 +62,19 @@
  month.addEventListener('change',()=>loadD8().catch(e=>status.textContent=e.message));
  async function load(focus=null){const data=await api('/pendencias');rows.replaceChildren();let target=null;for(const r of data){const box=el('article','',rows);box.style.cssText='border-top:1px solid #ddd;padding:12px 0';if(focus && String(r.filiado_id)===focus.id && r.campo===focus.campo && r.estado==='OPEN' && !r.conflito && r.anterior===focus.anterior && r.novo===focus.novo && r.documento===focus.sha){target=box;}el('h3',r.nome+' — '+r.campo,box);const compare=el('div','',box);compare.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:12px';el('p','Cadastro: '+(r.anterior??'Não informado'),compare);el('p','Relatório: '+r.novo,compare);el('p',`SIGA · ${r.competencia} · página ${r.evidencia.pagina} · registro ${r.evidencia.registro} · SHA-256 ${r.documento}`,box);el('p',r.estado==='CLOSED'?`Encerrada por ${r.autor_id} em ${r.aplicado_em}`:r.conflito?'Revisão necessária: '+(r.motivo_revisao||'Conflito'):'Pendente',box);if(r.estado==='OPEN'&&!r.conflito){const b=el('button','Confirmar e aplicar correção',box);b.type='button';b.onclick=async()=>{if(!confirm(`Confirma ${r.campo}: ${r.anterior} → ${r.novo}?`))return;b.disabled=true;try{await api('/pendencias/'+encodeURIComponent(r.id)+'/aplicar',{method:'POST'});status.textContent='Correção registrada.';await load();}catch(e){status.textContent=e.message;b.disabled=false;}};}}if(focus){if(target){status.textContent='Pendência correspondente localizada. Confira o documento e confirme a correção.';target.scrollIntoView({behavior:'smooth',block:'center'});}else{status.textContent='Nenhuma pendência operacional correspondente. Registre os documentos desta competência e confira novamente.';host.scrollIntoView({behavior:'smooth'});}}}
  window.openOperationalReview006=async row=>{const id=String(row?.cadastro?.id??'');const campo=row.category==='UNIT_REVIEW'?'lotacao':row.category==='FUNCTIONAL_STATUS_REVIEW'?'situacao':null;const sha=typeof result!=='undefined'?result?.sigaSha256:null;if(!/^[1-9]\d*$/.test(id)||!campo||!row.before||!row.after||! /^[0-9a-f]{64}$/.test(sha??'')){status.textContent='Execute uma simulação com relatório SIGA válido.';host.scrollIntoView({behavior:'smooth'});return;}try{await load({id,campo,anterior:row.before,novo:row.after,sha});}catch{status.textContent='Rotina operacional indisponível ou não habilitada.';host.scrollIntoView({behavior:'smooth'});}};
- send.onclick=async()=>{if(!month.value||files.files.length<1||files.files.length>3){status.textContent='Informe a competência e selecione de um a três documentos.';return;}send.disabled=true;try{const body=new FormData();for(const f of files.files)body.append('documents',f);const d=await api('/importar/'+month.value+(date.value?'?referencia='+encodeURIComponent(date.value):''),{method:'POST',body});status.textContent=d.d8Status==='D8_REVIEW_BLOCKED'?'Documentos preservados, mas nenhuma nova pendência registrada. Confira a revisão D8 abaixo; utilize somente o relatório escolhido.':`${d.created} novas pendências registradas. Consulte também a simulação para as demais divergências.`;await loadD8();await load();}catch(e){status.textContent=e.message==='D8_NATIVE_SIMULATION_ONLY'?'Importação nativa operacional ainda não habilitada. Utilize a simulação ou D8 PDF.':e.message;}finally{send.disabled=false;}};
- refresh.onclick=()=>Promise.all([load(),loadD8()]).catch(e=>status.textContent=e.message);
- document.body.append(host);load().catch(()=>{status.textContent='Rotina operacional indisponível ou não habilitada.';send.disabled=true;});
+ send.onclick=async()=>{
+  const selection=window.OfficialBases.snapshot();
+  if(!operationalAvailable||selection.busy||!selection.validated||!selection.competence||!selection.files.length)return;
+  if(!confirm('Registrar pendências dos documentos validados? Nenhuma correção será aplicada.'))return;
+  window.OfficialBases.lock(true);
+  try{
+   const body=new window.parent.FormData();for(const f of selection.files)body.append('documents',f);
+   const d=await api('/importar/'+selection.competence+(selection.reference?'?referencia='+encodeURIComponent(selection.reference):''),{method:'POST',body});
+   status.textContent=d.d8Status==='D8_REVIEW_BLOCKED'?'Documentos preservados, mas nenhuma nova pendência registrada. Confira a revisão D8 abaixo; utilize somente o relatório escolhido.':d.created+' novas pendências registradas. Consulte também a simulação para as demais divergências.';
+   await loadD8();await load();
+  }catch(e){status.textContent=e.message==='D8_NATIVE_SIMULATION_ONLY'?'Importação nativa operacional ainda não habilitada. Utilize a simulação ou D8 PDF.':e.message;}
+  finally{window.OfficialBases.lock(false);}
+ };
+ refresh.onclick=()=>Promise.all([load(),loadD8()]).then(()=>{operationalAvailable=true;sync();}).catch(e=>status.textContent=e.message);
+ document.querySelector('main').append(host);load().then(()=>{operationalAvailable=true;sync();}).catch(()=>{status.textContent='Rotina operacional indisponível ou não habilitada.';sync();});
 })();

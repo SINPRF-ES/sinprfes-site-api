@@ -30,6 +30,56 @@ function createConciliacaoRouter({
   }).array("documents", 3);
 
   router.post(
+    "/bases/inspecionar",
+    authenticate,
+    authorize,
+    (req, res, next) => {
+      res.set("Cache-Control", "no-store");
+      upload(req, res, error => error
+        ? res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400)
+          .json({ success: false, code: "DOCUMENT_UPLOAD_INVALID" })
+        : next());
+    },
+    require("./official.bases").inspectHandler
+  );
+
+  const officialRows = require("./official.rows");
+  router.post(
+    "/bases/:modelo/consultar",
+    authenticate,
+    authorize,
+    officialRows.authorizeRows,
+    (req, res, next) => {
+      res.set("Cache-Control", "no-store");
+      upload(req,res,error=>error
+        ? res.status(error.code==="LIMIT_FILE_SIZE"?413:400)
+          .json({success:false,code:"DOCUMENT_UPLOAD_INVALID"})
+        : next());
+    },
+    officialRows.rowsHandler
+  );
+
+  const officialExport=require("./official.export");
+  const exportUpload=multer({
+    storage:multer.memoryStorage(),
+    limits:{fileSize:MAX_FILE_BYTES,files:1,fields:1,fieldSize:128*1024,parts:3}
+  }).array("documents",1);
+  router.post(
+    "/bases/:modelo/exportar/:formato",
+    authenticate,
+    authorize,
+    officialExport.authorizeExport,
+    (req,res,next)=>{
+      res.set("Cache-Control","no-store");
+      exportUpload(req,res,error=>error
+        ? res.status(error.code==="LIMIT_FILE_SIZE"||error.code==="LIMIT_FIELD_VALUE"?413:400)
+          .json({success:false,code:"DOCUMENT_UPLOAD_INVALID"})
+        : next());
+    },
+    officialExport.exportHandler
+  );
+
+  router.post(
     "/simular",
     authenticate,
     authorize,

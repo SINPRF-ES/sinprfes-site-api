@@ -123,21 +123,47 @@ small { color: #69798c; }
   margin-top:8px;
 }
 </style>
+<style>
+#official-rows-root {margin-top:18px; min-width:0}
+.official-tabs,.official-toolbar,.official-filter,.official-pages {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
+.official-tabs button {background:#edf3fa;color:#174d83;padding:8px 12px}
+.official-tabs button[aria-pressed="true"] {background:#174d83;color:white}
+.official-toolbar input {flex:1;min-width:160px}
+.official-toolbar button,.official-filter button,.official-pages button {padding:8px 12px;font-size:14px}
+.official-filter select,.official-toolbar select {padding:9px;border:1px solid #ccd5df;border-radius:6px;max-width:100%}
+.official-filter input {flex:1;min-width:120px}
+.official-table {overflow:auto;max-width:100%;max-height:540px;border:1px solid #dce3eb;border-radius:8px}
+.official-table table {width:max-content;min-width:100%;margin:0}
+.official-table th,.official-table td {text-align:left;white-space:nowrap;padding:8px 12px;font-size:13px}
+.official-table th {position:sticky;top:0;z-index:1;background:#f1f5f9}
+.official-table th button {background:none;color:#174d83;padding:3px;text-align:left}
+.official-table tr:nth-child(even) {background:#f8fafc}
+.official-columns {display:flex;flex-wrap:wrap;gap:8px 14px;margin:10px 0}
+.official-columns label {display:flex;gap:5px;align-items:center}
+.official-columns input {width:auto}
+@media(max-width:600px){main {padding:12px}.panel {padding:14px}.official-filter select {max-width:100%}}
+</style>
 </head>
 <body>
 <header>
   SINPRF-ES | Gestao cadastral
-  <h1>Concilia&ccedil;&atilde;o cadastral</h1>
-  SIGA, D8 e cadastro interno
+  <h1>Central de Consulta e Conciliação Cadastral</h1>
+  D8 · SIGA · Cadastro sindical
 </header>
 <main>
   <div class="notice">
-    MODO SIMULA&Ccedil;&Atilde;O EXCLUSIVO.
-    Nenhuma altera&ccedil;&atilde;o cadastral ser&aacute; aplicada.
+    Consultar e simular não alteram o cadastro. Registrar pendências
+    não aplica correções. Cada correção requer confirmação individual.
   </div>
 
-  <section class="panel">
-    <h2>Fontes documentais</h2>
+  <nav aria-label="Etapas da central" style="display:flex;flex-wrap:wrap;gap:12px;margin:16px 0">
+    <a href="#central-load">1. Carregar documentos</a>
+    <a href="#central-consult">2. Consultar bases</a>
+    <a href="#central-compare">3. Conciliar</a>
+    <a href="#central-register">4. Registrar pendências</a>
+  </nav>
+  <section class="panel" id="central-load">
+    <h2>Carregar documentos</h2>
 <p>
   Selecione qualquer um dos tres modelos: SIGA, D8 servidores ou D8 pensionistas.
   Nenhum modelo e obrigatorio individualmente.
@@ -154,10 +180,22 @@ small { color: #69798c; }
   <input type="file"
          id="documents"
          multiple>
-  <label for="native-competence">Competência (obrigatória para D8 nativo)</label>
+  <label for="native-competence">Competência mensal (necessária para D8 nativo e registro de pendências)</label>
   <input type="month" id="native-competence">
-  <p id="document-list"></p>
+  <label for="siga-reference">Data de referência SIGA (opcional, distinta da competência D8)</label>
+  <input type="date" id="siga-reference">
+  <div id="document-list" aria-live="polite"></div>
 </div>
+<button id="inspect" type="button">Validar documentos e consultar bases</button>
+<p id="inspect-status" role="status"></p>
+</section>
+<section class="panel" id="central-consult">
+  <h2>Consultar bases</h2>
+  <div id="base-summary">Valide os documentos para consultar os metadados.</div>
+  <div id="official-rows-root"></div>
+</section>
+<section class="panel" id="central-compare">
+    <h2>Conciliar</h2>
 <p id="coverage" class="notice" hidden></p>
     <div class="grid" id="sources"></div>
     <p id="status" role="status">Aguardando processamento.</p>
@@ -266,25 +304,161 @@ const labels = {
 
 let result = null;
 let selectedDocuments = [];
+let inspected = null;
+let busy = false;
+let replaceIndex = null;
+const modelLabels = {D8_SERVIDOR:"D8 Servidores",D8_PENSIONISTA:"D8 Pensionistas",SIGA:"SIGA"};
+
+function renderDocumentList() {
+  const list = $("document-list");
+  list.replaceChildren();
+  for (const [i, file] of selectedDocuments.entries()) {
+    const item = document.createElement("div");
+    item.style.cssText = "border-bottom:1px solid #dbe1e8;padding:10px 0;overflow-wrap:anywhere";
+    const info = document.createElement("p");
+    const meta = inspected?.documents[i];
+    info.textContent = file.name + " · " + (meta
+      ? (modelLabels[meta.model] || meta.model) + " · Validado · " + (meta.competence || meta.referenceDate || "Sem data informada")
+      : busy ? "Processando" : "A validar");
+    item.append(info);
+    for (const [label, action] of [["Substituir", () => {
+      replaceIndex = i;
+      $("documents").click();
+    }], ["Remover", () => {
+      selectDocuments(selectedDocuments.filter((_, index) => index !== i));
+    }]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.disabled = busy;
+      button.onclick = action;
+      item.append(button);
+    }
+    list.append(item);
+  }
+  $("run").disabled = busy || !inspected;
+  $("inspect").disabled = busy || Boolean(inspected);
+  for (const id of ["documents", "native-competence", "siga-reference"]) $(id).disabled = busy;
+  window.dispatchEvent(new Event("official-bases-change"));
+}
+
+function invalidateDocuments() {
+  inspected = null;
+  result = null;
+  $("base-summary").textContent = "Valide os documentos para consultar os metadados.";
+  $("inspect-status").textContent = "";
+  $("status").textContent = "Documentos ou referências alterados. Valide novamente.";
+  $("sources").replaceChildren();
+  $("coverage").hidden = true;
+  for (const id of ["competence","total","d8-critical-total","d8-compatible-total"]) $(id).textContent = "—";
+  reviewRequest++;
+  reviewRows = [];
+  $("review-panel").hidden = true;
+  $("review-results").replaceChildren();
+  $("r3-workbench").hidden = true;
+  $("r31-panel").hidden = true;
+  r3.clear();
+  r3Total = 0;
+  r3Filter.value = "ALL";
+  renderAlerts();
+  renderDocumentList();
+}
+
+function allowChange() {
+  return !busy && (!r3.hasWork() || window.confirm("Alterar os documentos descartará as decisões temporárias. Continuar?"));
+}
 
 function selectDocuments(files) {
-  selectedDocuments = Array.from(files || []);
-
-  $("document-list").textContent =
-    selectedDocuments.map(f => f.name).join(" | ");
+  if (!allowChange()) return;
+  const next = Array.from(files || []);
+  if (next.length > 3 || next.some(f => !f.size || f.size > 30*1024*1024)) {
+    $("inspect-status").textContent = "Selecione até três documentos válidos de até 30 MB cada.";
+    return;
+  }
+  selectedDocuments = next;
+  invalidateDocuments();
 }
 
 $("documents").addEventListener("change", event => {
-  selectDocuments(event.target.files);
+  const incoming = Array.from(event.target.files);
+  event.target.value = "";
+  const index = replaceIndex;
+  replaceIndex = null;
+  if (!incoming.length) return;
+  if (index !== null) {
+    if (incoming.length !== 1) {
+      $("inspect-status").textContent = "Selecione somente um arquivo para substituir.";
+      return;
+    }
+    const next = selectedDocuments.slice();
+    next[index] = incoming[0];
+    selectDocuments(next);
+  } else selectDocuments([...selectedDocuments, ...incoming]);
 });
-
-$("document-drop").addEventListener("dragover", event => {
-  event.preventDefault();
-});
-
+$("documents").addEventListener("cancel", () => { replaceIndex = null; });
+$("document-drop").addEventListener("dragover", event => event.preventDefault());
 $("document-drop").addEventListener("drop", event => {
   event.preventDefault();
-  selectDocuments(event.dataTransfer.files);
+  replaceIndex = null;
+  selectDocuments([...selectedDocuments, ...event.dataTransfer.files]);
+});
+for (const id of ["native-competence", "siga-reference"]) {
+  $(id).dataset.previous = $(id).value;
+  $(id).addEventListener("change", () => {
+    if (!allowChange()) { $(id).value = $(id).dataset.previous; return; }
+    $(id).dataset.previous = $(id).value;
+    invalidateDocuments();
+  });
+}
+
+window.OfficialBases = Object.freeze({
+  snapshot: () => ({
+    files: selectedDocuments.slice(),
+    competence: $("native-competence").value,
+    reference: $("siga-reference").value,
+    validated: Boolean(inspected),
+    models: inspected ? inspected.documents.map(d=>d.model) : [],
+    busy
+  }),
+  lock: value => { busy = value; renderDocumentList(); }
+});
+
+$("inspect").addEventListener("click", async () => {
+  if (busy || !documentsValid()) {
+    $("inspect-status").textContent = "Selecione de um a três documentos.";
+    return;
+  }
+  const current = window.OfficialBases.snapshot();
+  window.OfficialBases.lock(true);
+  $("inspect-status").textContent = "Validando documentos...";
+  try {
+    const form = new window.parent.FormData();
+    current.files.forEach(f => form.append("documents", f));
+    const query = new URLSearchParams();
+    if (current.competence) query.set("competencia", current.competence);
+    if (current.reference) query.set("referencia", current.reference);
+    const data = await institutionalFetch("/api/filiados/conciliacao/bases/inspecionar?" + query, { method:"POST", body:form });
+    if (!Array.isArray(data.documents) || data.documents.length !== current.files.length) throw Error("INVALID_INSPECTION");
+    inspected = data;
+    // PDF D8 carries its own competence. Use it once, without another prompt.
+    if (!current.competence && data.competence) {
+      $("native-competence").value = data.competence;
+      $("native-competence").dataset.previous = data.competence;
+    }
+    const host = $("base-summary");
+    host.replaceChildren();
+    for (const meta of data.documents) {
+      const line = document.createElement("p");
+      line.textContent = (modelLabels[meta.model] || meta.model) + " · " + meta.records + " registros" +
+        (meta.totalCentavos === null ? "" : " · " + (meta.totalCentavos/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}));
+      host.append(line);
+    }
+    $("inspect-status").textContent = "Documentos validados. Você pode conciliar ou registrar pendências.";
+  } catch {
+    inspected = null;
+    $("base-summary").textContent = "Nenhum resultado validado.";
+    $("inspect-status").textContent = "Falha na validação. Confira formato, competência e documentos duplicados.";
+  } finally { window.OfficialBases.lock(false); }
 });
 
 function documentsValid() {
@@ -365,7 +539,8 @@ function renderAlerts() {
 $("filter").addEventListener("input",renderAlerts);
 
 $("run").addEventListener("click",async () => {
-  $("run").disabled = true;
+  if (busy || !inspected) return;
+  window.OfficialBases.lock(true);
   $("status").textContent = "Processando documentos...";
   result = null;
   $("sources").replaceChildren();
@@ -442,7 +617,7 @@ $("run").addEventListener("click",async () => {
   } catch {
     $("status").textContent = "Falha no processamento. Confira os documentos e tente novamente.";
   } finally {
-    $("run").disabled = false;
+    window.OfficialBases.lock(false);
   }
 });
 </script>
@@ -1092,7 +1267,7 @@ r3Filter.addEventListener("change",renderReview);
 
 // Executado antes do manipulador de simulacao anterior.
 $("run").addEventListener("click",event => {
-  if (!documentsValid()) {
+  if (busy || !inspected || !documentsValid()) {
     $("status").textContent =
       "Selecione de um a tres documentos PDF ou D8 nativos de ate 30 MB cada.";
 
@@ -1270,6 +1445,8 @@ $("run").addEventListener("click",() => {
   $("r31-panel").hidden = true;
 });
 </script>
-<script src="/js/conciliacao-operacional006.js?v=d8-r23c"></script>
+<script src="/js/conciliacao-operacional006.js?v=bases-r1"></script>
+<script src="/js/conciliacao-bases-r2.js?v=bases-r3"></script>
+<script>renderDocumentList();</script>
 </body>
 </html>
